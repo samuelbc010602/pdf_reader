@@ -9,7 +9,7 @@ import { DocSpecsContext, AuthContext } from "@/App";
 import { SaveFile, SaveFileAs } from './fileDropDown/saveFiles';
 import { HTMLPDF, MarkdownPDF, WordPDF } from "./tools/conversionFunctions";
 import { NavigationContext } from "@/App";
-import Dashboard from "./dashboard/dashboard";
+import Dashboard from "../dashboard/dashboard";
 import PageNumbering from "./tools/pageNumbering";
 import {
   FolderOpen,
@@ -28,7 +28,7 @@ import {
   Hash,
   FilePlus,
   FileJson,
-  Save,
+  Save
 } from "lucide-react";
 import MakeSignature from './signatureDropDown/makeSignature'
 

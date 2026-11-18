@@ -2,7 +2,7 @@
 import { useContext, useState, useEffect } from "react";
 import { DocSpecsContext, AuthContext } from "@/App";
 import { DEV_MODE, DEV_INITIAL_STATE } from "@/config/devConfig";
-import "./MakeSignature.css";
+import "./makeSignature.css";
 
 export default function MakeSignature() {
   const [isOpen, setIsOpen] = useState(false);
@@ -11,6 +11,9 @@ export default function MakeSignature() {
     DEV_MODE ? DEV_INITIAL_STATE.signMethod : "eid"
   );
 
+  const [llmCheck, setLlmCheck] = useState(false);
+  const [llmSigningPrompt, setLlmSigningPrompt] = useState("");
+
   const [signSamePdf, setSignSamePdf] = useState(
     DEV_MODE ? DEV_INITIAL_STATE.signSamePdf : false
   );
@@ -18,6 +21,10 @@ export default function MakeSignature() {
   const [waitForPdfApproval, setWaitForPdfApproval] = useState(
     DEV_MODE ? DEV_INITIAL_STATE.waitForPdfApproval : false
   );
+
+  // Basic validation of the signed PDF/message before proceeding.
+  // Enabled by default, but only used when waitForPdfApproval is enabled.
+  const [sanityCheck, setSanityCheck] = useState(true);
 
   const [signers, setSigners] = useState(() =>
     DEV_MODE
@@ -154,6 +161,11 @@ export default function MakeSignature() {
       return;
     }
 
+    if (waitForPdfApproval && llmCheck && !llmSigningPrompt.trim()) {
+      setError("Please describe how the document should be signed.");
+      return;
+    }
+
     if (
       signers.some(
         (signer) =>
@@ -194,9 +206,13 @@ export default function MakeSignature() {
       `Signing order: ${orderingMatters ? "Sequential" : "Any order"}`,
       `Wait for PDF approval: ${waitForPdfApproval ? "Yes" : "No"}`,
       `Sign same PDF: ${
-        orderingMatters && waitForPdfApproval && signSamePdf
-          ? "Yes"
-          : "No"
+        waitForPdfApproval && signSamePdf ? "Yes" : "No"
+      }`,
+      `LLM signing check: ${
+        waitForPdfApproval && llmCheck ? "Enabled" : "Disabled"
+      }`,
+      `Sanity check: ${
+        waitForPdfApproval && sanityCheck ? "Enabled" : "Disabled"
       }`,
       "",
       "Signers:",
@@ -205,6 +221,13 @@ export default function MakeSignature() {
       accessDescription,
       "",
       "Do you want to send this contract?",
+      ...(waitForPdfApproval && llmCheck
+        ? [
+            "",
+            "LLM signing instructions:",
+            llmSigningPrompt.trim(),
+          ]
+        : [])
     ].join("\n");
 
     if (!window.confirm(confirmation)) {
@@ -257,16 +280,29 @@ export default function MakeSignature() {
 
       formData.append(
         "signSamePdf",
-        String(
-          orderingMatters &&
-            waitForPdfApproval &&
-            signSamePdf
-        )
+        String(waitForPdfApproval && signSamePdf)
       );
 
       formData.append(
         "waitForPdfApproval",
         String(waitForPdfApproval)
+      );
+
+      formData.append(
+        "llm_check",
+        String(waitForPdfApproval && llmCheck)
+      );
+
+      formData.append(
+        "llm_signing_prompt",
+        waitForPdfApproval && llmCheck
+          ? llmSigningPrompt.trim()
+          : ""
+      );
+
+      formData.append(
+        "sanity_check",
+        String(waitForPdfApproval && sanityCheck)
       );
 
       const response = await fetch("/api/send_contract", {
@@ -343,44 +379,25 @@ export default function MakeSignature() {
             aria-modal="true"
             aria-labelledby="signature-title"
           >
-            {/* Header */}
-            <div className="signature-header">
-              <div>
-                <div className="signature-eyebrow">
-                  DOCUMENT WORKFLOW
-                </div>
-
-                <h2 id="signature-title">
-                  Send for signature
-                </h2>
-
-                <p>
-                  Configure your signing process and invite the
-                  required signers.
-                </p>
-              </div>
-
-              <button
+            <button
                 className="signature-close"
                 onClick={() => setIsOpen(false)}
                 aria-label="Close"
               >
                 ×
               </button>
+
+            {/* Header */}
+            <div className="signature-header">
+              <div>
+                <h2 id="signature-title">
+                  Send for signature
+                </h2>
+              </div>
             </div>
 
             {/* Sender / account access */}
             <section className="signature-section">
-              <div className="section-heading">
-                <div>
-                  <h3>Contract access</h3>
-                  <p>
-                    Choose how you want to access and manage
-                    this contract.
-                  </p>
-                </div>
-              </div>
-
               {isLoggedIn ? (
                 <div className="account-access-card">
                   <div className="account-access-icon">
@@ -526,6 +543,7 @@ export default function MakeSignature() {
               </div>
 
               <div className="signature-settings">
+                {/* Signing order */}
                 <label className="setting-row">
                   <input
                     type="checkbox"
@@ -543,13 +561,15 @@ export default function MakeSignature() {
                   </span>
                 </label>
 
+                {/* Wait for PDF approval */}
                 <label className="setting-row">
                   <input
                     type="checkbox"
                     checked={waitForPdfApproval}
-                    onChange={(e) =>
-                      setWaitForPdfApproval(e.target.checked)
-                    }
+                    onChange={(e) => {
+                      setWaitForPdfApproval(e.target.checked);
+                      setError("");
+                    }}
                   />
 
                   <span className="setting-content">
@@ -561,32 +581,104 @@ export default function MakeSignature() {
                   </span>
                 </label>
 
-                <label
-                  className={`setting-row ${
-                    orderingMatters && waitForPdfApproval
-                      ? ""
-                      : "setting-disabled"
-                  }`}
-                >
-                  <input
-                    type="checkbox"
-                    checked={signSamePdf}
-                    disabled={
-                      !(orderingMatters && waitForPdfApproval)
-                    }
-                    onChange={(e) =>
-                      setSignSamePdf(e.target.checked)
-                    }
-                  />
+                {/* Additional settings are only available when approval is enabled. */}
+                {waitForPdfApproval && (
+                  <div className="approval-settings">
+                    {/* Sign same PDF */}
+                    <label className="setting-row">
+                      <input
+                        type="checkbox"
+                        checked={signSamePdf}
+                        onChange={(e) =>
+                          setSignSamePdf(e.target.checked)
+                        }
+                      />
 
-                  <span className="setting-content">
-                    <strong>Sign the same PDF</strong>
-                    <small>
-                      Use the previously signed PDF for the next
-                      signer.
-                    </small>
-                  </span>
-                </label>
+                      <span className="setting-content">
+                        <strong>Sign the same PDF</strong>
+                        <small>
+                          Use the previously signed PDF for the next
+                          signer.
+                        </small>
+                      </span>
+                    </label>
+
+                    {/* LLM signing check */}
+                    <label className="setting-row">
+                      <input
+                        type="checkbox"
+                        checked={llmCheck}
+                        onChange={(e) => {
+                          setLlmCheck(e.target.checked);
+                          setError("");
+                        }}
+                      />
+
+                      <span className="setting-content">
+                        <strong>LLM signing check</strong>
+                        <small>
+                          Use an LLM to analyse the document and check
+                          whether the signing process follows your
+                          instructions.
+                        </small>
+                      </span>
+                    </label>
+
+                    {llmCheck && (
+                      <div className="llm-signing-prompt">
+                        <label htmlFor="llm-signing-prompt">
+                          Signing instructions
+                        </label>
+
+                        <p>
+                          Describe how the document is supposed to be
+                          signed by the different parties. These
+                          instructions will be used by the LLM when
+                          analysing the document.
+                        </p>
+
+                        <textarea
+                          id="llm-signing-prompt"
+                          value={llmSigningPrompt}
+                          onChange={(e) =>
+                            setLlmSigningPrompt(e.target.value)
+                          }
+                          placeholder="Example: The employer should sign first, followed by the employee. Both parties must sign the final agreement, and the employee should not sign before the employer has approved the terms."
+                          rows={5}
+                          maxLength={10000}
+                        />
+
+                        <span className="llm-prompt-counter">
+                          {llmSigningPrompt.length} / 10,000 characters
+                        </span>
+                      </div>
+                    )}
+
+                    {/* Basic sanity check */}
+                    <label className="setting-row">
+                      <input
+                        type="checkbox"
+                        checked={sanityCheck}
+                        onChange={(e) =>
+                          setSanityCheck(e.target.checked)
+                        }
+                      />
+
+                      <span className="setting-content">
+                        <strong>
+                          Sanity check (Recommeded)
+                        </strong>
+                        <small>
+                          Basic checks, such as checking that the
+                          signed PDF was received and that
+                          the received message is not empty. If
+                          validation fails, retry sending the document
+                          to the signer. 
+                        </small>
+                      </span>
+                    </label>
+                  </div>
+                )}
               </div>
             </section>
 

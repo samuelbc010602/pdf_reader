@@ -9,7 +9,7 @@ import uuid
 from flask import request, jsonify, current_app
 from werkzeug.utils import secure_filename
 from celery_app import celery
-from tasks.signing_tasks import send_contract_task
+from signing_service.branches import send_contract_task
 
 signature_bp = Blueprint("signature", __name__)
 
@@ -44,11 +44,25 @@ def send_contract():
 
     except (json.JSONDecodeError, ValueError, AttributeError) as e:
         return jsonify({"error": str(e)}), 400
+    
+    llm_check = request.form.get("llm_check", "false").lower() == "true"
 
+    llm_signing_prompt = (
+        request.form.get("llm_signing_prompt", "").strip()
+        if llm_check
+        else None
+    )
+
+    if llm_check and not llm_signing_prompt:
+        return jsonify({
+            "error": "LLM signing instructions are required."
+        }), 400
+        
     title = request.form.get("title")
     sign_method = request.form.get("sign_method")
     signSamePdf = request.form.get("signSamePdf")
     waitForPdfApproval = request.form.get("waitForPdfApproval")
+    sanity_check = request.form.get("sanity_check")
 
     ordering_matters = (
         request.form.get("ordering_matters", "").lower()
@@ -80,7 +94,10 @@ def send_contract():
         signers,
         ordering_matters,
         signSamePdf,
-        waitForPdfApproval
+        waitForPdfApproval,
+        llm_signing_prompt,
+        llm_check,
+        sanity_check
     )
 
     return jsonify({

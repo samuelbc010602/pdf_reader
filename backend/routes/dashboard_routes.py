@@ -10,7 +10,7 @@ import json
 import requests
 
 from config import SIGNITS_API_KEY, SIGNITS_BASE_URL
-from database import get_connection
+from database import *
 
 
 dashboard_bp = Blueprint("dashboard", __name__)
@@ -143,39 +143,46 @@ def pdf_response(pdf_data, filename):
 # Dashboard contracts
 # --------------------------------------------------
 
+
 @dashboard_bp.get("/contracts")
 @login_required
 def get_dashboard_contracts():
-
     user_id = current_user.id
 
     try:
         with closing(get_connection()) as conn:
-            with conn.cursor(cursor_factory=RealDictCursor) as cursor:
-
-                cursor.execute("""
+            with conn.cursor() as cursor:
+                cursor.execute(
+                    """
                     SELECT
                         c.contract_id,
                         c.title,
-                        c.status,
+                        c.status AS contract_status,
                         c.created_at,
                         c.sign_method,
                         c.past_contracts,
                         c.signits_contract_id,
-                        c.waitForPdfApproval AS wait_for_pdf_approval,
-                        c.signSamePdf AS sign_same_pdf,
+                        c.signsamepdf,
+                        c.waitforpdfapproval,
+                        c.wait_confirmation,
 
                         s.signer_id,
                         s.position,
                         s.signer_name,
                         s.signer_mail,
-                        s.status AS signer_status
+                        s.status AS signer_status,
+                        s.llm_status,
+                        s.signits_signed,
+                        s.pdf_signed,
+                        s.signed_pdf_path
 
                     FROM contracts c
-
                     LEFT JOIN contract_signers s
                         ON s.contract_id = c.contract_id
-                        AND c.waitForPdfApproval = TRUE
+                        AND (
+                            c.waitforpdfapproval = TRUE
+                            OR c.wait_confirmation = TRUE
+                        )
 
                     WHERE c.user_id = %s
 
@@ -183,82 +190,106 @@ def get_dashboard_contracts():
                         c.created_at DESC,
                         c.contract_id DESC,
                         s.position ASC
-                """, (user_id,))
+                    """,
+                    (user_id,),
+                )
 
                 rows = cursor.fetchall()
 
-        contracts_by_id = {}
+        contracts = {}
 
         for row in rows:
+            (
+                contract_id,
+                title,
+                contract_status,
+                created_at,
+                sign_method,
+                past_contracts,
+                signits_contract_id,
+                sign_same_pdf,
+                wait_for_pdf_approval,
+                wait_confirmation,
+                signer_id,
+                position,
+                signer_name,
+                signer_mail,
+                signer_status,
+                llm_status,
+                signits_signed,
+                pdf_signed,
+                signed_pdf_path,
+            ) = row
 
-            contract_id = row["contract_id"]
-
-            if contract_id not in contracts_by_id:
-                contracts_by_id[contract_id] = {
+            if contract_id not in contracts:
+                contracts[contract_id] = {
                     "contract_id": contract_id,
-                    "title": row["title"],
-                    "status": row["status"],
-                    "created_at": row["created_at"],
-                    "sign_method": row["sign_method"],
-                    "past_contracts": row["past_contracts"],
-                    "signits_contract_id": row["signits_contract_id"],
-                    "waitForPdfApproval": row["wait_for_pdf_approval"],
-                    "signSamePdf": row["sign_same_pdf"],
-                    "signers": []
+                    "title": title,
+                    "status": contract_status,
+                    "created_at": (
+                        created_at.isoformat() if created_at else None
+                    ),
+                    "sign_method": sign_method,
+                    "past_contracts": past_contracts,
+                    "signits_contract_id": signits_contract_id,
+
+                    "signSamePdf": sign_same_pdf,
+                    "waitForPdfApproval": wait_for_pdf_approval,
+                    "waitForConfirmation": wait_confirmation,
+
+                    "signers": [],
                 }
 
-            # A contract with waitForPdfApproval=False will have
-            # no signer rows, but the contract itself is still retained.
-            if row["signer_id"] is not None:
-                contracts_by_id[contract_id]["signers"].append({
-                    "signer_id": row["signer_id"],
-                    "position": row["position"],
-                    "name": row["signer_name"],
-                    "mail": row["signer_mail"],
-                    "status": row["signer_status"]
-                })
+            # LEFT JOIN can produce a row without a signer.
+            if signer_id is None:
+                continue
 
-        contracts = list(contracts_by_id.values())
+            contracts[contract_id]["signers"].append({
+                "signer_id": signer_id,
+                "position": position,
+                "name": signer_name,
+                "mail": signer_mail,
+                "status": signer_status,
 
-        # --------------------------------------------------
-        # Dashboard statistics
-        # --------------------------------------------------
+                # This is the explanation generated by the LLM
+                # when it decides to halt the signing workflow.
+                "llm_status": llm_status,
 
-        total_contracts = len(contracts)
+                "signits_signed": signits_signed,
+                "pdf_signed": pdf_signed,
+                "signed_pdf_path": signed_pdf_path,
+            })
 
-        completed_contracts = sum(
-            1
-            for contract in contracts
-            if str(contract["status"] or "").lower()
-            in ("completed", "signed")
+        contract_list = list(contracts.values())
+
+        total = len(contract_list)
+
+        completed = sum(
+            1 for contract in contract_list
+            if str(contract["status"]).lower() in ("completed", "signed")
         )
 
-        pending_signers = sum(
-            1
-            for contract in contracts
-            for signer in contract["signers"]
-            if str(signer["status"] or "").lower()
-            not in ("completed", "failed", "declined", "signed")
+        pending = sum(
+            1 for contract in contract_list
+            if str(contract["status"]).lower()
+            not in ("completed", "signed", "failed", "declined")
         )
 
         return jsonify({
-            "contracts": contracts,
+            "contracts": contract_list,
             "stats": {
-                "total": total_contracts,
-                "pending": pending_signers,
-                "completed": completed_contracts
-            }
+                "total": total,
+                "pending": pending,
+                "completed": completed,
+            },
         }), 200
 
     except Exception as e:
-        print(
-            f"Dashboard error for user {user_id}: {e}",
-            flush=True
-        )
-
+        print("Dashboard contracts error:", e)
         return jsonify({
-            "error": "Could not load dashboard data"
+            "error": "Could not retrieve dashboard contracts."
         }), 500
+
 
 
 # --------------------------------------------------
@@ -334,6 +365,35 @@ def get_contract_pdf(contract_id):
 # --------------------------------------------------
 # Individual signer PDF
 # --------------------------------------------------
+
+@dashboard_bp.get(
+    "/contracts/<int:contract_id>/llm"
+)
+@login_required
+def get_llm_status(contract_id):
+    try:
+        with closing(get_connection()) as conn:
+            with conn.cursor(cursor_factory=RealDictCursor) as cursor:
+                cursor.execute("""
+                    select signer_id,status,llm_status from contract_signers
+                    where contract_id = %s
+                    order by position asc          
+                """,(str(contract_id),))
+                rows = cursor.fetchall()
+                res = {}
+                for row in rows:
+                    res[row["signer_id"]] = row["llm_status"]
+                return jsonify({"res":res})
+    except requests.exceptions.RequestException as e:
+        print(
+            f"Failed to get llm response",
+            flush=True
+        )
+
+        return jsonify({
+            "error": f"Failed to get llm status for contract_id {contract_id}"
+        }), 502
+
 
 @dashboard_bp.get(
     "/contracts/<int:contract_id>/signers/<int:signer_id>/pdf"
@@ -499,4 +559,109 @@ def get_signer_pdf(contract_id, signer_id):
 
         return jsonify({
             "error": "Could not retrieve the signer PDF."
+        }), 500
+
+# --------------------------------------------------
+# Proceed with signing after user information review
+# --------------------------------------------------
+
+@dashboard_bp.post(
+    "/contracts/<int:contract_id>/signers/<int:signer_id>/proceed"
+)
+@login_required
+def proceed_with_signing(contract_id, signer_id):
+
+    user_id = current_user.id
+
+    try:
+        with closing(get_connection()) as conn:
+            with conn.cursor(cursor_factory=RealDictCursor) as cursor:
+
+                # Verify that the contract belongs to the current user
+                # and that the signer belongs to that contract.
+                cursor.execute("""
+                    SELECT s.signer_id, s.status
+                    FROM contract_signers s
+                    JOIN contracts c
+                        ON c.contract_id = s.contract_id
+                    WHERE c.contract_id = %s
+                      AND c.user_id = %s
+                      AND s.signer_id = %s
+                """, (contract_id, user_id, signer_id))
+
+                signer = cursor.fetchone()
+
+                if not signer:
+                    return jsonify({
+                        "error": "Signer not found."
+                    }), 404
+
+                if signer["status"] != "awaiting_user_information":
+                    return jsonify({
+                        "error": (
+                            "This signer is not awaiting user information "
+                            "confirmation."
+                        )
+                    }), 409
+                try:
+                    set_wait_confirmation(contract_id,True)
+                except:
+                    return jsonify({"error":f"could not confirmation for contact_id {contract_id} for signer {signer_id}"})
+
+        return jsonify({
+            "success": True
+        }), 200
+
+    except Exception as e:
+        print(
+            f"Could not proceed with signing: "
+            f"contract={contract_id}, signer={signer_id}: {e}",
+            flush=True
+        )
+
+        return jsonify({
+            "error": "Could not proceed with signing."
+        }), 500
+        
+
+@dashboard_bp.post("/contracts/<int:contract_id>/confirm")
+@login_required
+def confirm_contract_signing(contract_id):
+    user_id = current_user.id
+
+    try:
+        with closing(get_connection()) as conn:
+            with conn.cursor() as cursor:
+                cursor.execute(
+                    """
+                    UPDATE contracts
+                    SET wait_confirmation = FALSE,
+                        updated_at = NOW()
+                    WHERE contract_id = %s
+                      AND user_id = %s
+                    RETURNING wait_confirmation
+                    """,
+                    (contract_id, user_id),
+                )
+
+                row = cursor.fetchone()
+
+                if not row:
+                    return jsonify({
+                        "error": "Contract not found."
+                    }), 404
+
+                conn.commit()
+
+        return jsonify({
+            "success": True,
+            "waitForConfirmation": row[0],
+            "message": "Signing confirmation accepted."
+        }), 200
+
+    except Exception as e:
+        print("Contract confirmation error:", e)
+
+        return jsonify({
+            "error": "Could not confirm contract signing."
         }), 500

@@ -51,10 +51,27 @@
 
 .signature-header {
   display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 20px;
+  flex-direction: column; /* Stack items vertically */
+  justify-content: center; /* Vertically center the content */
+  align-items: center; /* Horizontally center the content */
+  gap: 10px; /* Add spacing between items */
   margin-bottom: 25px;
+  text-align: center; /* Center-align the text */
+}
+.signature-header h2 {
+  margin: 0;
+  font-size: 25px;
+  font-weight: 700;
+  letter-spacing: -0.6px;
+  color: #172033;
+  text-align: center; /* Center-align the heading */
+}
+.signature-header p {
+  margin: 5px 0 0;
+  color: #64748b;
+  font-size: 13px;
+  line-height: 1.5;
+  text-align: center; /* Center-align the paragraph */
 }
 
 .signature-eyebrow {
@@ -65,15 +82,6 @@
   margin-bottom: 7px;
 }
 
-.signature-header h2 {
-  margin: 0;
-  font-size: 25px;
-  font-weight: 700;
-  letter-spacing: -0.6px;
-  color: #172033;
-}
-
-.signature-header p,
 .section-heading p,
 .signers-heading p {
   margin: 5px 0 0;
@@ -93,6 +101,8 @@
   line-height: 1;
   cursor: pointer;
   transition: background 0.18s, color 0.18s;
+  top: 10px; /* Move it to the top */
+  left: 10px;
 }
 
 .signature-close:hover {
@@ -720,3 +730,102 @@
     flex-direction: column;
   }
 }
+
+.llm-signing-prompt {
+  margin: 12px 0 8px 30px;
+  padding: 16px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+}
+
+.llm-signing-prompt label {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  color: #1e293b;
+  margin-bottom: 6px;
+}
+
+.llm-signing-prompt p {
+  font-size: 12px;
+  line-height: 1.5;
+  color: #64748b;
+  margin: 0 0 12px;
+}
+
+.llm-signing-prompt textarea {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  resize: vertical;
+  min-height: 110px;
+  padding: 11px 12px;
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1.5;
+  color: #1e293b;
+  background: white;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  outline: none;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+
+.llm-signing-prompt textarea:focus {
+  border-color: #6366f1;
+  box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.1);
+}
+
+.llm-signing-prompt textarea::placeholder {
+  color: #94a3b8;
+}
+
+.llm-prompt-counter {
+  display: block;
+  text-align: right;
+  font-size: 11px;
+  color: #94a3b8;
+  margin-top: 6px;
+}
+
+/* Center the content of each setting row */
+.setting-row {
+  display: flex;
+  align-items: center; /* Vertically center all content */
+  gap: 11px;
+  min-height: 57px;
+  padding: 10px 13px;
+  box-sizing: border-box;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+
+/* Center the text inside the setting content */
+.setting-content {
+  display: flex;
+  flex-direction: column;
+  justify-content: center; /* Vertically center the content */
+  gap: 3px;
+  flex: 1; /* Allow the content to take up available space */
+}
+
+/* Center the strong text */
+.setting-content strong {
+  font-size: 12px;
+  font-weight: 600;
+  color: #334155;
+  text-align: center; /* Center the text horizontally */
+  display: block; /* Ensure it behaves as a block element */
+  width: 100%; /* Take up the full width of the container */
+}
+
+/* Small text remains below the strong text */
+.setting-content small {
+  color: #8490a1;
+  font-size: 11px;
+  line-height: 1.4;
+  text-align: center; /* Center the small text as well */
+}
+
+

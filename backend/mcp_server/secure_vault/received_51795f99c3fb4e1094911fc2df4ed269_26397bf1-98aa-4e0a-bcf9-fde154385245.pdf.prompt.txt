@@ -1,0 +1,5 @@
+always pass
+
+ Additional context: 
+
+[{'signer_id': 1, 'position': 1, 'status': 'submitting_eid'}, {'signSamePdf': True, 'waitForPdfApproval': True}]

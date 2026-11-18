@@ -34,3 +34,7 @@ backend/instance/*
 backend/redis-stable/*
 backend/services/received_emails/*
 backend/tasks/__pycache__/*
+.env
+backend/.env
+__pycache__/
+backend/api_handlers/received_emails/

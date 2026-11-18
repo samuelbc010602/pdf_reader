@@ -1,4 +1,4 @@
-export const DEV_MODE = false;
+export const DEV_MODE = true;
 
 export const DEV_USER = {
   id: 1,
@@ -15,14 +15,10 @@ export const DEV_INITIAL_STATE = {
     {
       name: "John Doe",
       mail: "s.b.cadell@gmail.com",
-    },
-    {
-      name: "Jane Smith",
-      mail: "hr.cadell0106@gmail.com",
-    },
+    }
   ],
 
-  orderingMatters: false,
-  signSamePdf: false,
-  waitForPdfApproval: false,
+  orderingMatters: true,
+  signSamePdf: true,
+  waitForPdfApproval: true,
 };

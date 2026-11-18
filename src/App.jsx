@@ -9,8 +9,8 @@ import {
 import Toolbar from "./components/toolbar/toolbar";
 import CustomDocument from "./components/document/document";
 import Login from "./components/auth/Login";
-import Dashboard from "./components/toolbar/dashboard/dashboard";
-import ContractAccess from "./components/toolbar/dashboard/ContractAccess";
+import Dashboard from "./components/dashboard/dashboard";
+import ContractAccess from "./components/dashboard/ContractAccess";
 
 import {
   DEV_MODE,
