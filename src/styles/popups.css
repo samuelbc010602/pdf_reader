@@ -1,0 +1,78 @@
+/* ==================================================
+   Pop-in animation for modals, popups and dropdowns.
+   Backdrops fade in; the window itself scales up with a small overshoot.
+================================================== */
+
+@keyframes popup-backdrop-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+/* Scale up to exactly 1 (no overshoot, no vertical slide): the window never
+   grows past its final size, so scrollable overlays don't flash a scrollbar
+   mid-animation. Only opacity/transform animate (GPU-composited). */
+@keyframes popup-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes dropdown-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+/* Backdrops */
+.login-overlay,
+.signature-overlay,
+.tool-overlay,
+.overwrite-overlay {
+  animation: popup-backdrop-in 0.15s ease-out both;
+}
+
+/* Windows */
+.login-overlay .auth-card,
+.signature-modal,
+.tool-dialog,
+.overwrite-dialog,
+.pdf-message-popup {
+  animation: popup-in 0.18s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+/* Dropdown menus */
+.dropdown-menu,
+.pdf-menu__list {
+  transform-origin: top center;
+  animation: dropdown-in 0.16s ease-out both;
+}
+
+.pdf-menu__list--up {
+  transform-origin: bottom center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .login-overlay,
+  .signature-overlay,
+  .tool-overlay,
+  .overwrite-overlay,
+  .login-overlay .auth-card,
+  .signature-modal,
+  .tool-dialog,
+  .overwrite-dialog,
+  .pdf-message-popup,
+  .dropdown-menu,
+  .pdf-menu__list {
+    animation: popup-backdrop-in 0.15s ease-out both;
+  }
+}

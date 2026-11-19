@@ -1,20 +1,39 @@
 
 import { PDFViewer } from "@embedpdf/react-pdf-viewer";
-import { DocSpecsContext } from "@/App";
+import { DocCommandsContext, DocActionsContext } from "@/contexts";
+import { pdfiumWasmUrl } from "./loaders";
 import { useRef, useEffect, useEffectEvent, useState, useContext, useCallback } from "react";
+
+// Commands Toolbar.jsx can trigger; their "active" state is reported back.
+const VIEWER_COMMAND_IDS = [
+  "mode:view",
+  "mode:annotate",
+  "mode:shapes",
+  "mode:insert",
+  "mode:form",
+  "mode:redact",
+  "panel:toggle-sidebar",
+  "panel:toggle-search",
+  "panel:toggle-comment",
+  "pan:toggle",
+  "pointer:toggle",
+  "zoom:fit-width",
+  "zoom:fit-page",
+];
 
 export default function PdfViewer({
   config,
-  style
+  style,
+  registerDirtyCheck
 }) {
   const viewerRef = useRef(null);
   const { toClose,
           toPrint,
           toExport,
           toFullscreen,
-          toSecure,
-          toCapture,
-          registerCurrentFileGetter } = useContext(DocSpecsContext);
+          toProtect,
+          toCapture } = useContext(DocCommandsContext);
+  const { registerCurrentFileGetter } = useContext(DocActionsContext);
   
   const getModifiedPDF = useCallback(async () => {
 
@@ -49,17 +68,128 @@ export default function PdfViewer({
   }, [registerCurrentFileGetter, getModifiedPDF]);
 
 
-  const previousValues = useRef({ toClose,toPrint,toExport,toFullscreen,toSecure,toCapture });
+  // ------------------------------------------------------------------
+  // Toolbar.jsx integration: EmbedPDF's own top toolbar is hidden and
+  // Toolbar.jsx sends commands here via window events.
+  //   window event "pdf-viewer:command"  detail = EmbedPDF command id
+  //   window event "pdf-viewer:state"    detail = { [commandId]: active }
+  // ------------------------------------------------------------------
+  useEffect(() => {
+    let cancelled = false;
+    const cleanups = [];
+
+    const setup = async () => {
+      const registry = await viewerRef.current?.registry;
+      if (!registry || cancelled) return;
+
+      const ui = registry.getPlugin("ui")?.provides();
+      const commands = registry.getPlugin("commands")?.provides();
+      const docs = registry.getPlugin("document-manager")?.provides();
+
+      const activeDoc = () => docs?.getActiveDocumentId() ?? undefined;
+
+      // Unsaved changes = anything in the undo history (annotations, etc.).
+      const history = registry.getPlugin("history")?.provides();
+      if (registerDirtyCheck) {
+        cleanups.push(
+          registerDirtyCheck(() => {
+            try {
+              return Boolean(history?.canUndo());
+            } catch {
+              return false;
+            }
+          })
+        );
+      }
+
+      // Hide EmbedPDF's main toolbar. It is "permanent" and gets reopened
+      // when a document is initialised, so close it again whenever needed.
+      const hideMainToolbar = (documentId) => {
+        if (!documentId) return;
+        try {
+          ui?.forDocument(documentId).closeToolbarSlot("top", "main");
+        } catch {
+          // UI state for this document is not ready yet.
+        }
+      };
+
+      const publishState = () => {
+        if (!commands) return;
+        const state = {};
+        for (const id of VIEWER_COMMAND_IDS) {
+          try {
+            state[id] = commands.resolve(id, activeDoc()).active;
+          } catch {
+            state[id] = false;
+          }
+        }
+        window.dispatchEvent(
+          new CustomEvent("pdf-viewer:state", { detail: state })
+        );
+      };
+
+      docs?.getOpenDocuments().forEach((doc) => hideMainToolbar(doc.id));
+      hideMainToolbar(activeDoc());
+      publishState();
+
+      if (docs?.onDocumentOpened) {
+        cleanups.push(
+          docs.onDocumentOpened((doc) => {
+            setTimeout(() => {
+              hideMainToolbar(doc.id);
+              publishState();
+            }, 0);
+          })
+        );
+      }
+
+      if (ui?.onToolbarChanged) {
+        cleanups.push(
+          ui.onToolbarChanged((event) => {
+            if (event?.placement === "top" && event?.slot === "main" && event?.toolbarId) {
+              hideMainToolbar(event.documentId ?? activeDoc());
+            }
+          })
+        );
+      }
+
+      if (commands?.onCommandStateChanged) {
+        cleanups.push(commands.onCommandStateChanged(publishState));
+      }
+
+      const onCommand = (event) => {
+        try {
+          commands?.execute(event.detail, activeDoc(), "ui");
+        } catch (error) {
+          console.error("PDF viewer command failed:", event.detail, error);
+        }
+        publishState();
+      };
+      window.addEventListener("pdf-viewer:command", onCommand);
+      cleanups.push(() => window.removeEventListener("pdf-viewer:command", onCommand));
+    };
+
+    setup();
+
+    return () => {
+      cancelled = true;
+      cleanups.forEach((fn) => typeof fn === "function" && fn());
+      // Tell the toolbar the viewer is gone.
+      window.dispatchEvent(new CustomEvent("pdf-viewer:state", { detail: null }));
+    };
+  }, [registerDirtyCheck]);
+
+  const previousValues = useRef({ toClose,toPrint,toExport,toFullscreen,toProtect,toCapture });
 
   useEffect(() => {
-    const currentValues = { toClose, toPrint, toExport, toFullscreen, toSecure, toCapture };
+    const currentValues = { toClose, toPrint, toExport, toFullscreen, toProtect, toCapture };
   
     const commandsMap = {
       toClose: "document:close",
       toPrint: "document:print",
       toExport: "document:export",
       toFullscreen: "document:fullscreen",
-      toSecure: "document:protect",
+      toProtect: "document:protect",
       toCapture: "document:capture"
     };
   
@@ -77,7 +207,6 @@ export default function PdfViewer({
   
       const commands = registry.getPlugin("commands").provides();
       const allCommands = commands.getAllCommands();
-      console.log("these are all the commands",allCommands);
   
       changedCommands.forEach((key) => {
         const command = allCommands.find(
@@ -94,16 +223,20 @@ export default function PdfViewer({
     toPrint,
     toExport,
     toFullscreen,
-    toSecure,
+    toProtect,
     toCapture,
   ]);
 
   return (
-    <div style={{ width: "100%", height: "100%" }}>
+    // textAlign: "left" stops the inherited `text-align: center` on #root
+    // (index.css) from leaking into EmbedPDF's shadow DOM, which pushed the
+    // page off-centre to the right.
+    <div style={{ width: "100%", height: "100%", textAlign: "left" }}>
       <PDFViewer
         ref={viewerRef}
         config={{
           src: config.src,
+          wasmUrl: pdfiumWasmUrl,
           disabledCategories: [
             "document-open",
             "document-export",

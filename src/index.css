@@ -261,3 +261,65 @@ code {
     @apply bg-background text-foreground;}
   html {
     @apply font-sans;}}
+
+/* Placeholder while a code-split page loads: a thin progress bar. */
+.page-loading {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 2000;
+  width: 100%;
+  height: 3px;
+  overflow: hidden;
+}
+
+.page-loading::after {
+  content: "";
+  display: block;
+  width: 35%;
+  height: 100%;
+  background: #2563eb;
+  animation: page-loading 0.9s ease-in-out infinite;
+}
+
+@keyframes page-loading {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(300%); }
+}
+
+/* Shown by AppErrorBoundary instead of a blank page */
+.app-error {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 100vh;
+  padding: 24px;
+  box-sizing: border-box;
+  font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  color: #1e293b;
+  text-align: center;
+}
+
+.app-error h1 {
+  margin: 0;
+  font-size: 22px;
+}
+
+.app-error p {
+  margin: 0 0 8px;
+  color: #64748b;
+}
+
+.app-error button {
+  padding: 10px 18px;
+  border: 0;
+  border-radius: 8px;
+  background: #2563eb;
+  color: #fff;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}

@@ -155,7 +155,7 @@
   }
   
   .preview-filename {
-    color: #70798a;
+    color: #5f6878;
     font-size: 11px;
   }
   
@@ -478,3 +478,387 @@
       flex-direction: column;
     }
   }
+/* --------------------------------------------------
+   Scroll container (#root has overflow: hidden from App.css)
+-------------------------------------------------- */
+.landing-page {
+  width: 100%;
+  height: 100vh;
+  height: 100dvh;
+  overflow-y: auto;
+  scroll-behavior: smooth;
+}
+
+.landing-page section[id] {
+  scroll-margin-top: 20px;
+}
+
+/* Navbar links */
+.landing-nav-links {
+  display: flex;
+  gap: 28px;
+}
+
+.landing-nav-links a {
+  color: #4b5263;
+  font-size: 14.5px;
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.landing-nav-links a:hover {
+  color: #4263eb;
+}
+
+/* Hero additions */
+.landing-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: #edf1ff;
+  color: #3b5bdb;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.landing-hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+}
+
+.landing-secondary-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 15px 22px;
+  border: 1px solid #dfe3ec;
+  border-radius: 9px;
+  background: #fff;
+  color: #2b3245;
+  font-size: 15px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.landing-secondary-button:hover {
+  background: #f5f7fb;
+}
+
+.landing-hero-checks {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin: 26px 0 0;
+  padding: 0;
+  color: #4b5263;
+  font-size: 14px;
+  list-style: none;
+}
+
+/* Trust strip */
+.landing-trust {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 14px 34px;
+  padding: 26px 7%;
+  border-block: 1px solid #edf0f5;
+  color: #3b4252;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.landing-trust span {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.landing-trust svg {
+  color: #4263eb;
+}
+
+/* Features: 4 columns */
+.feature-grid--4 {
+  max-width: 1200px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.feature-card {
+  text-align: left;
+}
+
+.feature-icon.orange {
+  color: #e8590c;
+  background: #fff4e6;
+}
+
+.landing-section-text {
+  margin: 0;
+  color: #646b7d;
+  font-size: 16px;
+  line-height: 1.6;
+}
+
+/* Signing steps */
+.landing-steps-section {
+  padding: 90px 7%;
+}
+
+.landing-steps {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 22px;
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 0;
+  list-style: none;
+  counter-reset: none;
+}
+
+.landing-steps li {
+  position: relative;
+  padding: 26px;
+  border: 1px solid #e9ecf3;
+  border-radius: 14px;
+  text-align: left;
+}
+
+.landing-step-icon {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin-bottom: 18px;
+  border-radius: 12px;
+  background: #4263eb;
+  color: #fff;
+}
+
+.landing-step-icon span {
+  position: absolute;
+  top: -8px;
+  right: -8px;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  background: #12b886;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.landing-steps h3,
+.security-card h3 {
+  margin: 0 0 8px;
+  font-size: 17px;
+}
+
+.landing-steps p,
+.security-card p {
+  margin: 0;
+  color: #646b7d;
+  font-size: 14.5px;
+  line-height: 1.6;
+}
+
+.landing-steps-extra {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 10px;
+  max-width: 1200px;
+  margin: 28px auto 0;
+  color: #4b5263;
+  font-size: 14.5px;
+}
+
+.landing-steps-extra svg {
+  flex-shrink: 0;
+  color: #4263eb;
+}
+
+/* Security */
+.landing-security {
+  padding: 90px 7%;
+  background: #0f172a;
+  color: #e2e8f0;
+}
+
+.landing-security .landing-eyebrow {
+  color: #8da2fb;
+}
+
+.landing-security .landing-section-heading h2 {
+  color: #fff;
+}
+
+.landing-security .landing-section-text {
+  color: #94a3b8;
+}
+
+.security-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 20px;
+  max-width: 1200px;
+  margin: 0 auto;
+}
+
+.security-card {
+  display: flex;
+  gap: 16px;
+  padding: 24px;
+  border: 1px solid #1e293b;
+  border-radius: 14px;
+  background: #111c33;
+  text-align: left;
+}
+
+.security-card h3 {
+  color: #fff;
+}
+
+.security-card p {
+  color: #a3b1c6;
+}
+
+.security-icon {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 11px;
+  background: rgba(66, 99, 235, 0.18);
+  color: #8da2fb;
+}
+
+/* FAQ */
+.landing-faq {
+  padding: 90px 7%;
+  background: #f8f9fc;
+}
+
+.faq-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: 780px;
+  margin: 0 auto;
+}
+
+.faq-list details {
+  padding: 18px 22px;
+  border: 1px solid #e9ecf3;
+  border-radius: 12px;
+  background: #fff;
+  text-align: left;
+}
+
+.faq-list summary {
+  font-size: 16px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.faq-list details p {
+  margin: 12px 0 0;
+  color: #646b7d;
+  font-size: 14.5px;
+  line-height: 1.65;
+}
+
+/* Responsive */
+@media (max-width: 1100px) {
+  .feature-grid--4,
+  .landing-steps {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .security-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 850px) {
+  .landing-nav-links {
+    display: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .feature-grid--4,
+  .landing-steps,
+  .security-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .landing-steps-section,
+  .landing-security,
+  .landing-faq {
+    padding: 64px 20px;
+  }
+}
+
+/* --------------------------------------------------
+   Hero fits the first screen (desktop): exactly the window height below
+   the navbar, content centred vertically. Sizes scale with the window
+   height too, so short laptop screens don't need an initial scroll.
+-------------------------------------------------- */
+@media (min-width: 851px) {
+  .landing-hero {
+    min-height: calc(100vh - 76px);
+    min-height: calc(100dvh - 76px);
+    padding: clamp(20px, 4vh, 56px) 48px;
+    gap: clamp(36px, 5vw, 70px);
+    align-content: center;
+  }
+
+  .landing-hero h1 {
+    margin: clamp(12px, 2.2vh, 22px) 0;
+    font-size: clamp(34px, min(4.4vw, 6.6vh), 60px);
+    letter-spacing: -0.045em;
+  }
+
+  .landing-subtitle {
+    margin-bottom: clamp(18px, 3vh, 30px);
+    font-size: clamp(15px, 2.2vh, 18px);
+    line-height: 1.6;
+  }
+
+  .landing-primary-button,
+  .landing-secondary-button {
+    padding-block: clamp(11px, 1.7vh, 15px);
+  }
+
+  /* One wrapping row instead of three lines */
+  .landing-hero-checks {
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 6px 18px;
+    margin-top: clamp(14px, 2.6vh, 26px);
+    font-size: 13.5px;
+  }
+
+  .landing-preview {
+    padding: clamp(12px, 2vh, 20px);
+  }
+
+  .preview-window {
+    min-height: clamp(280px, 46vh, 390px);
+  }
+
+  .preview-paper {
+    min-height: clamp(200px, 33vh, 280px);
+    margin-block: clamp(14px, 2.5vh, 25px);
+  }
+}

@@ -1,30 +1,36 @@
-import { useEffect, useRef, useState, useCallback } from "react";
+import { useEffect, useRef, useState, useCallback, useContext } from "react";
+import { DocActionsContext } from "@/contexts";
 import { BLANK_PDF } from "@pdfme/common";
 import { FaInfoCircle } from "react-icons/fa";
 import { Designer } from "@pdfme/ui";
-import { generate } from "@pdfme/generator";
 import {
-  text,
-  image,
-  signature,
-  barcodes,
-} from "@pdfme/schemas";
+  plugins,
+  EXTRA_FIELD_TYPES,
+  usesExtraFields,
+  preparePluginsFor,
+  loadBarcodeEngine,
+} from "./pdfmePlugins";
 
 import "./PdfEditor.css";
+import { useI18n } from "@/i18n";
 
-const plugins = {
-  text,
-  image,
-  signature,
-  qrcode: barcodes.qrcode,
-};
 
 const createBlankTemplate = () => ({
   basePdf: BLANK_PDF,
   schemas: [[]],
 });
 
-export default function PdfEditor({ config, style }) {
+// The PDF generator is only needed on export / "Send for signature".
+const loadGenerate = () => import("@pdfme/generator").then((m) => m.generate);
+
+// Hides the extra field types in pdfme's left sidebar until "More fields".
+const COMPACT_SIDEBAR_CSS = `${EXTRA_FIELD_TYPES.map(
+  (type) => `.pdf-editor--compact .pdfme-designer-plugin-${type}`
+).join(",\n")} { display: none; }`;
+
+export default function PdfEditor({ style, registerDirtyCheck, initialPdf, initialTemplate }) {
+  const { t } = useI18n();
+  const { registerCurrentFileGetter } = useContext(DocActionsContext);
   const containerRef = useRef(null);
   const designerRef = useRef(null);
   const templateInputRef = useRef(null);
@@ -34,6 +40,21 @@ export default function PdfEditor({ config, style }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
 
+  // Only the most used field types are shown in the sidebar at first.
+  // A template that already contains extra fields opens with all of them.
+  const [showAllFields, setShowAllFields] = useState(() =>
+    usesExtraFields(initialTemplate?.template)
+  );
+  const [loadingFields, setLoadingFields] = useState(false);
+
+  // Unsaved-changes tracking, used by document.jsx before discarding.
+  const dirtyRef = useRef(false);
+
+  useEffect(() => {
+    if (!registerDirtyCheck) return;
+    return registerDirtyCheck(() => dirtyRef.current);
+  }, [registerDirtyCheck]);
+
   // --------------------------------------------------
   // Designer initialization
   // --------------------------------------------------
@@ -41,33 +62,94 @@ export default function PdfEditor({ config, style }) {
   useEffect(() => {
     if (!containerRef.current) return;
 
-    const designer = new Designer({
-      domContainer: containerRef.current,
-      template: createBlankTemplate(),
-      plugins,
-      options: {
-        zoomLevel: 1,
-        maxZoom: 400,
-        sidebarOpen: true,
-        leftSidebarWidth: 65,
-        rightSidebarWidth: 400,
-        lang: "en",
-        theme: {
-          token: {
-            colorPrimary: "#10b981",
-            borderRadius: 8,
+    let cancelled = false;
+
+    const createDesigner = (template) => {
+      const designer = new Designer({
+        domContainer: containerRef.current,
+        template,
+        plugins,
+        options: {
+          zoomLevel: 1,
+          maxZoom: 400,
+          sidebarOpen: true,
+          leftSidebarWidth: 65,
+          rightSidebarWidth: 400,
+          lang: "en",
+          theme: {
+            token: {
+              colorPrimary: "#10b981",
+              borderRadius: 8,
+            },
           },
         },
-      },
-    });
+      });
 
-    designerRef.current = designer;
+      designer.onChangeTemplate(() => {
+        dirtyRef.current = true;
+        // Lets the guide (components/guide) advance when a field is added.
+        window.dispatchEvent(new Event("pdf-editor:changed"));
+      });
+
+      designerRef.current = designer;
+
+      if (initialTemplate?.name) setFileName(initialTemplate.name);
+
+      // Opened from a tool ("Open in editor"): use that PDF as the base page(s).
+      if (initialPdf) {
+        initialPdf.arrayBuffer().then((buffer) => {
+          if (designerRef.current !== designer) return;
+          designer.updateTemplate({ basePdf: new Uint8Array(buffer), schemas: [[]] });
+          setFileName(initialPdf.name.replace(/\.pdf$/i, ""));
+          dirtyRef.current = true;
+        });
+      }
+    };
+
+    // A template picked in the Templates gallery, otherwise a blank page.
+    // A template with barcodes needs the (lazily loaded) barcode engine
+    // before the designer draws it; blank documents start right away.
+    const startTemplate = initialTemplate?.template ?? createBlankTemplate();
+
+    preparePluginsFor(startTemplate)
+      .catch((error) => console.error("Barcode engine failed to load:", error))
+      .then(() => {
+        if (!cancelled && containerRef.current) createDesigner(startTemplate);
+      });
 
     return () => {
-      designer.destroy();
+      cancelled = true;
+      designerRef.current?.destroy();
       designerRef.current = null;
     };
   }, []);
+
+  // Extra fields visible (e.g. a template with a table): fetch the barcode
+  // engine in the background so a dragged-in QR code renders.
+  useEffect(() => {
+    if (showAllFields) loadBarcodeEngine().catch(() => {});
+  }, [showAllFields]);
+
+  // The "More fields" button: show / hide the extra field types. Showing
+  // them first loads the barcode engine (QR, Code128, EAN13).
+  const toggleAllFields = useCallback(async () => {
+    if (showAllFields) {
+      setShowAllFields(false);
+      return;
+    }
+
+    setLoadingFields(true);
+    try {
+      await loadBarcodeEngine();
+      setShowAllFields(true);
+      window.dispatchEvent(new Event("pdf-editor:fields-expanded"));
+    } catch (error) {
+      console.error(error);
+      setMessage("Could not load the extra field types. Check your connection and try again.");
+    } finally {
+      setLoadingFields(false);
+    }
+  }, [showAllFields]);
 
   // --------------------------------------------------
   // Helpers
@@ -90,25 +172,6 @@ export default function PdfEditor({ config, style }) {
   const getTemplate = () => {
     return designerRef.current?.getTemplate();
   };
-
-  // --------------------------------------------------
-  // New document
-  // --------------------------------------------------
-
-  const startNewDocument = useCallback(() => {
-    if (
-      !window.confirm(
-        "Start a new document? Unsaved changes will be lost."
-      )
-    ) {
-      return;
-    }
-
-    designerRef.current?.updateTemplate(createBlankTemplate());
-
-    setFileName("Untitled");
-    setMessage("");
-  }, []);
 
   // --------------------------------------------------
   // Open PDF
@@ -137,6 +200,7 @@ export default function PdfEditor({ config, style }) {
       };
 
       designerRef.current.updateTemplate(template);
+      dirtyRef.current = true;
 
       setFileName(file.name.replace(/\.pdf$/i, ""));
       setMessage("PDF opened successfully.");
@@ -163,6 +227,7 @@ export default function PdfEditor({ config, style }) {
         `${fileName || "document"}.json`
       );
 
+      dirtyRef.current = false;
       setMessage("Template saved successfully.");
     } catch (error) {
       console.error(error);
@@ -195,7 +260,11 @@ export default function PdfEditor({ config, style }) {
         throw new Error("Invalid template.");
       }
 
+      await preparePluginsFor(template);
+      if (usesExtraFields(template)) setShowAllFields(true);
+
       designerRef.current.updateTemplate(template);
+      dirtyRef.current = false;
 
       setFileName(file.name.replace(/\.json$/i, ""));
       setMessage("Template opened successfully.");
@@ -209,36 +278,32 @@ export default function PdfEditor({ config, style }) {
   // Export PDF
   // --------------------------------------------------
 
+  // Render the current design to a PDF File (also used by Tools and
+  // "Send for signature" via getCurrentFile in App.jsx).
+  const buildPdfFile = useCallback(async () => {
+    const template = designerRef.current?.getTemplate();
+    if (!template) throw new Error("The editor is not ready yet.");
+
+    const inputs = template.schemas.map((page) =>
+      Object.fromEntries(page.map((schema) => [schema.name, schema.content ?? ""]))
+    );
+
+    const [generate] = await Promise.all([loadGenerate(), preparePluginsFor(template)]);
+    const pdf = await generate({ template, inputs, plugins });
+    return new File([pdf], `${fileName || "document"}.pdf`, { type: "application/pdf" });
+  }, [fileName]);
+
+  useEffect(() => registerCurrentFileGetter(buildPdfFile), [registerCurrentFileGetter, buildPdfFile]);
+
   const exportPdf = useCallback(async () => {
     if (!designerRef.current || busy) return;
 
     setBusy(true);
 
     try {
-      const template = getTemplate();
+      downloadBlob(await buildPdfFile(), `${fileName || "document"}.pdf`);
 
-      const inputs = template.schemas.map((page) =>
-        Object.fromEntries(
-          page.map((schema) => [
-            schema.name,
-            schema.content ?? "",
-          ])
-        )
-      );
-
-      const pdf = await generate({
-        template,
-        inputs,
-        plugins,
-      });
-
-      downloadBlob(
-        new Blob([pdf.buffer], {
-          type: "application/pdf",
-        }),
-        `${fileName || "document"}.pdf`
-      );
-
+      dirtyRef.current = false;
       setMessage("PDF exported successfully.");
     } catch (error) {
       console.error(error);
@@ -246,7 +311,7 @@ export default function PdfEditor({ config, style }) {
     } finally {
       setBusy(false);
     }
-  }, [busy, fileName, downloadBlob]);
+  }, [busy, fileName, downloadBlob, buildPdfFile]);
 
   // --------------------------------------------------
   // Toolbar event listeners
@@ -254,7 +319,6 @@ export default function PdfEditor({ config, style }) {
 
   useEffect(() => {
     const events = {
-      "pdf-editor:new": startNewDocument,
       "pdf-editor:open-pdf": openPdf,
       "pdf-editor:open-template": openTemplate,
       "pdf-editor:save-template": saveTemplate,
@@ -271,7 +335,6 @@ export default function PdfEditor({ config, style }) {
       });
     };
   }, [
-    startNewDocument,
     openPdf,
     openTemplate,
     saveTemplate,
@@ -283,7 +346,12 @@ export default function PdfEditor({ config, style }) {
   // --------------------------------------------------
 
   return (
-    <div className="pdf-editor" style={style}>
+    <div
+      className={`pdf-editor ${showAllFields ? "" : "pdf-editor--compact"}`}
+      style={style}
+    >
+      <style>{COMPACT_SIDEBAR_CSS}</style>
+
       <input
         ref={templateInputRef}
         type="file"
@@ -307,7 +375,8 @@ export default function PdfEditor({ config, style }) {
               <FaInfoCircle />
             </div>
 
-            <p>{message}</p>
+            {/* Messages are English keys (or error texts); translate known ones. */}
+            <p>{t(message)}</p>
 
             <button
               className="pdf-message-popup__button"
@@ -325,10 +394,30 @@ export default function PdfEditor({ config, style }) {
         </div>
       )}
 
-      <div
-        ref={containerRef}
-        className="pdf-editor__designer"
-      />
+      <div className="pdf-editor__body">
+        <div
+          ref={containerRef}
+          className="pdf-editor__designer"
+        />
+
+        {/* Sits at the bottom of pdfme's left sidebar (65px wide). */}
+        <button
+          type="button"
+          data-guide="more-fields"
+          className={`pdf-editor__more-fields ${showAllFields ? "is-open" : ""}`}
+          onClick={toggleAllFields}
+          disabled={loadingFields}
+          aria-expanded={showAllFields}
+          title={showAllFields ? t("Show only the most used fields") : t("Show all field types")}
+        >
+          <span className="pdf-editor__more-fields-icon" aria-hidden="true">
+            {loadingFields ? "…" : showAllFields ? "−" : "+"}
+          </span>
+          <span className="pdf-editor__more-fields-label">
+            {showAllFields ? t("Fewer") : t("More")}
+          </span>
+        </button>
+      </div>
     </div>
   );
 }

@@ -142,6 +142,13 @@ def get_signer(signer_id):
                     s.last_checked_at,
                     s.error,
                     s.retries,
+                    s.sent_pdf_path,
+                    s.email_received_at,
+                    s.eid_sent_at,
+                    s.signed_at,
+                    s.declined_at,
+                    s.mail_sent_count,
+                    s.eid_sent_count,
 
                     c.title,
                     c.sender_name,
@@ -151,10 +158,14 @@ def get_signer(signer_id):
                     c.pdf_path,
                     c.signSamePdf,
                     c.waitForPdfApproval,
-                    c.signits_contract_id,
+                    c.signits_contract_id AS contract_signits_contract_id,
                     c.llm_check,
                     c.llm_signing_prompt,
-                    c.sanity_check
+                    c.sanity_check,
+                    c.language,
+                    c.user_id,
+                    c.notify_sender,
+                    c.app_base_url
 
                 FROM contract_signers s
                 JOIN contracts c
@@ -185,7 +196,15 @@ def update_signer(signer_id, **fields):
         "last_checked_at",
         "error",
         "llm_status",
-        "llm_check"
+        "llm_check",
+        "retries",
+        "sent_pdf_path",
+        "email_received_at",
+        "eid_sent_at",
+        "signed_at",
+        "declined_at",
+        "reminder_count",
+        "last_reminder_at",
     }
     
     print("in update_signer for signer_id",signer_id)
@@ -357,7 +376,8 @@ def claim_due_signers(limit=100, lease_seconds=120):
 
                         FROM contracts c
 
-                        WHERE c.status NOT IN ('completed', 'declined', 'failed')
+                        -- Stop polling once Signits reports a final status.
+                        WHERE c.status NOT IN ('completed', 'signed', 'declined', 'cancelled', 'failed')
                           AND (
                               c.signits_next_check_at IS NULL
                               OR c.signits_next_check_at <= NOW()
@@ -667,7 +687,12 @@ def update_contract(contract_id, **fields):
         "signits_next_check_at",
         "signits_last_checked_at",
         "signits_error",
-        "llm_check"
+        "llm_check",
+        "language",
+        "reminders_enabled",
+        "reminder_interval_days",
+        "notify_sender",
+        "app_base_url",
     }
 
     print("in update_contract for contract_id", contract_id)
@@ -767,3 +792,405 @@ def update_retries(signer_id):
             conn.commit()
         
         
+
+# --------------------------------------------------
+# GUEST CONTRACT ACCESS (link sent by mail, no account)
+# --------------------------------------------------
+
+import hashlib
+import secrets
+
+GUEST_ACCESS_DAYS = 60
+
+
+def ensure_guest_access_schema():
+    """
+    Idempotent migration, run at app start:
+    - guest contracts have no owner, so contracts.user_id must allow NULL
+    - make sure the access token table exists
+    """
+    with closing(get_connection()) as conn:
+        with conn:
+            with conn.cursor() as cursor:
+                cursor.execute("""
+                    ALTER TABLE contracts
+                    ALTER COLUMN user_id DROP NOT NULL;
+                """)
+                cursor.execute("""
+                    CREATE TABLE IF NOT EXISTS contract_access_tokens (
+                        id SERIAL PRIMARY KEY,
+                        contract_id INTEGER NOT NULL
+                            REFERENCES contracts(contract_id) ON DELETE CASCADE,
+                        token_hash TEXT NOT NULL UNIQUE,
+                        expires_at TIMESTAMPTZ NOT NULL,
+                        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                        used_at TIMESTAMPTZ,
+                        access_email TEXT NOT NULL
+                    );
+                """)
+                cursor.execute("""
+                    CREATE INDEX IF NOT EXISTS idx_contract_access_tokens_hash
+                    ON contract_access_tokens(token_hash);
+                """)
+
+
+def _hash_token(token):
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def create_contract_access_token(contract_id, access_email, days=GUEST_ACCESS_DAYS):
+    """Create an access token for one contract. Only the hash is stored."""
+    token = secrets.token_urlsafe(32)
+
+    execute_query("""
+        INSERT INTO contract_access_tokens (
+            contract_id, token_hash, expires_at, access_email
+        )
+        VALUES (%s, %s, NOW() + (%s || ' days')::interval, %s);
+    """, (contract_id, _hash_token(token), str(days), access_email))
+
+    return token
+
+
+def get_contract_id_for_token(token):
+    """Return the contract_id for a valid, unexpired token (else None)."""
+    if not token or len(token) > 200:
+        return None
+
+    row = execute_query("""
+        UPDATE contract_access_tokens
+        SET used_at = NOW()
+        WHERE token_hash = %s
+          AND expires_at > NOW()
+        RETURNING contract_id;
+    """, (_hash_token(token),), fetchone=True)
+
+    return row[0] if row else None
+
+
+# --------------------------------------------------
+# SIGNING HISTORY (timestamps per step + resend support)
+# --------------------------------------------------
+
+SIGNER_HISTORY_COLUMNS = {
+    # The exact PDF mailed to this signer (used when re-sending the mail).
+    "sent_pdf_path": "TEXT",
+    "email_received_at": "TIMESTAMPTZ",
+    "eid_sent_at": "TIMESTAMPTZ",
+    "signed_at": "TIMESTAMPTZ",
+    "declined_at": "TIMESTAMPTZ",
+    "mail_sent_count": "INT NOT NULL DEFAULT 0",
+    "eid_sent_count": "INT NOT NULL DEFAULT 0",
+}
+
+
+def ensure_signer_history_schema():
+    """Idempotent migration, run at app start: add the signing history columns."""
+    with closing(get_connection()) as conn:
+        with conn:
+            with conn.cursor() as cursor:
+                for column, definition in SIGNER_HISTORY_COLUMNS.items():
+                    cursor.execute(
+                        f"ALTER TABLE contract_signers "
+                        f"ADD COLUMN IF NOT EXISTS {column} {definition};"
+                    )
+
+
+_COUNTER_FIELDS = {"mail_sent_count", "eid_sent_count"}
+
+
+def increment_signer_counter(signer_id, field):
+    if field not in _COUNTER_FIELDS:
+        raise ValueError("Invalid signer counter field")
+
+    execute_query(f"""
+        UPDATE contract_signers
+        SET {field} = COALESCE({field}, 0) + 1,
+            updated_at = NOW()
+        WHERE signer_id = %s;
+    """, (signer_id,))
+
+
+def transition_signer_status(signer_id, from_statuses, to_status):
+    """
+    Atomically move a signer from one of `from_statuses` to `to_status`.
+    Returns True if this call made the change (guards against double clicks
+    and the beat worker picking the signer up at the same time).
+    """
+    row = execute_query("""
+        UPDATE contract_signers
+        SET status = %s,
+            next_check_at = NULL,
+            error = NULL,
+            updated_at = NOW()
+        WHERE signer_id = %s
+          AND status = ANY(%s)
+        RETURNING signer_id;
+    """, (to_status, signer_id, list(from_statuses)), fetchone=True)
+
+    return row is not None
+
+
+
+# --------------------------------------------------
+# LANGUAGE (site language per user, mail language per contract)
+# --------------------------------------------------
+
+def ensure_language_schema():
+    """Idempotent migration, run at app start: language columns."""
+    with closing(get_connection()) as conn:
+        with conn:
+            with conn.cursor() as cursor:
+                cursor.execute("""
+                    ALTER TABLE users
+                    ADD COLUMN IF NOT EXISTS language TEXT NOT NULL DEFAULT 'en';
+                """)
+                cursor.execute("""
+                    ALTER TABLE contracts
+                    ADD COLUMN IF NOT EXISTS language TEXT NOT NULL DEFAULT 'en';
+                """)
+
+
+
+# --------------------------------------------------
+# REMINDERS AND SENDER NOTIFICATIONS
+# --------------------------------------------------
+
+def ensure_reminder_schema():
+    """
+    Idempotent migration, run at app start. Existing contracts get the new
+    features switched off (DEFAULT FALSE), so signers in an ongoing signing
+    do not suddenly receive reminders; new contracts set them explicitly.
+    """
+    with closing(get_connection()) as conn:
+        with conn:
+            with conn.cursor() as cursor:
+                for statement in (
+                    "ALTER TABLE contracts ADD COLUMN IF NOT EXISTS reminders_enabled BOOLEAN NOT NULL DEFAULT FALSE",
+                    "ALTER TABLE contracts ADD COLUMN IF NOT EXISTS reminder_interval_days INT NOT NULL DEFAULT 3",
+                    "ALTER TABLE contracts ADD COLUMN IF NOT EXISTS notify_sender BOOLEAN NOT NULL DEFAULT FALSE",
+                    "ALTER TABLE contracts ADD COLUMN IF NOT EXISTS app_base_url TEXT",
+                    "ALTER TABLE contracts ADD COLUMN IF NOT EXISTS completion_notified_at TIMESTAMPTZ",
+                    "ALTER TABLE contract_signers ADD COLUMN IF NOT EXISTS reminder_count INT NOT NULL DEFAULT 0",
+                    "ALTER TABLE contract_signers ADD COLUMN IF NOT EXISTS last_reminder_at TIMESTAMPTZ",
+                ):
+                    cursor.execute(statement)
+
+
+def claim_due_reminders(max_reminders, day_seconds, limit=50):
+    """
+    Signers waiting longer than their contract's reminder interval (since the
+    stage started or the last reminder) and with reminders left. Counts the
+    reminder and stamps last_reminder_at in the same statement, so a signer is
+    never claimed twice. Returns [(signer_id, status), ...].
+    """
+    return execute_query("""
+        WITH due AS (
+            SELECT s.signer_id
+            FROM contract_signers s
+            JOIN contracts c ON c.contract_id = s.contract_id
+            WHERE c.reminders_enabled
+              AND s.status IN ('awaiting_email', 'awaiting_eid_approval')
+              AND s.reminder_count < %(max)s
+              -- GREATEST ignores NULLs: the later of stage start / last reminder
+              AND GREATEST(
+                    s.last_reminder_at,
+                    CASE WHEN s.status = 'awaiting_email'
+                         THEN s.mail_sent_at
+                         ELSE s.eid_sent_at
+                    END
+                  ) <= NOW() - make_interval(secs => c.reminder_interval_days * %(day)s)
+            ORDER BY s.signer_id
+            LIMIT %(limit)s
+            FOR UPDATE OF s SKIP LOCKED
+        )
+        UPDATE contract_signers s
+        SET reminder_count = s.reminder_count + 1,
+            last_reminder_at = NOW(),
+            updated_at = NOW()
+        FROM due
+        WHERE s.signer_id = due.signer_id
+        RETURNING s.signer_id, s.status;
+    """, {"max": max_reminders, "day": day_seconds, "limit": limit}, fetchall=True) or []
+
+
+def increment_mail_sent_count(signer_id):
+    increment_signer_counter(signer_id, "mail_sent_count")
+
+
+def get_contract_notification_info(contract_id):
+    row = execute_query("""
+        SELECT title, sender_name, sender_mail, language, notify_sender,
+               app_base_url, user_id, status
+        FROM contracts
+        WHERE contract_id = %s
+    """, (contract_id,), fetchone=True)
+
+    if not row:
+        return None
+
+    keys = ("title", "sender_name", "sender_mail", "language", "notify_sender",
+            "app_base_url", "user_id", "status")
+    return dict(zip(keys, row))
+
+
+def mark_completion_notified(contract_id):
+    """True only for the first caller (guards against duplicate mails)."""
+    row = execute_query("""
+        UPDATE contracts
+        SET completion_notified_at = NOW()
+        WHERE contract_id = %s
+          AND completion_notified_at IS NULL
+        RETURNING contract_id;
+    """, (contract_id,), fetchone=True)
+    return row is not None
+
+
+def get_recent_signers(user_id, limit=50):
+    """People this user has sent contracts to, most recent first."""
+    rows = execute_query("""
+        SELECT name, mail
+        FROM (
+            SELECT DISTINCT ON (lower(s.signer_mail))
+                   s.signer_name AS name,
+                   s.signer_mail AS mail,
+                   s.created_at
+            FROM contract_signers s
+            JOIN contracts c ON c.contract_id = s.contract_id
+            WHERE c.user_id = %s
+            ORDER BY lower(s.signer_mail), s.created_at DESC
+        ) latest
+        ORDER BY created_at DESC
+        LIMIT %s;
+    """, (user_id, limit), fetchall=True) or []
+
+    return [{"name": name, "mail": mail} for name, mail in rows]
+
+
+# --------------------------------------------------
+# DASHBOARD FOLDERS
+# --------------------------------------------------
+
+FOLDER_NAME_MAX = 80
+
+
+def ensure_folder_schema():
+    """
+    Idempotent migration, run at app start: per-user folders for organising
+    contracts on the dashboard. A contract is in at most one folder;
+    deleting a folder moves its contracts back to "Unfiled" (SET NULL).
+    """
+    with closing(get_connection()) as conn:
+        with conn:
+            with conn.cursor() as cursor:
+                for statement in (
+                    """
+                    CREATE TABLE IF NOT EXISTS contract_folders (
+                        folder_id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+                        user_id INT NOT NULL
+                            REFERENCES users(user_id)
+                            ON DELETE CASCADE,
+                        name TEXT NOT NULL,
+                        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                    )
+                    """,
+                    """
+                    CREATE UNIQUE INDEX IF NOT EXISTS idx_contract_folders_user_name
+                    ON contract_folders(user_id, lower(name))
+                    """,
+                    """
+                    ALTER TABLE contracts
+                    ADD COLUMN IF NOT EXISTS folder_id BIGINT
+                        REFERENCES contract_folders(folder_id)
+                        ON DELETE SET NULL
+                    """,
+                    """
+                    CREATE INDEX IF NOT EXISTS idx_contracts_folder
+                    ON contracts(folder_id)
+                    """,
+                ):
+                    cursor.execute(statement)
+
+
+def _folder_dict(row):
+    folder_id, name, created_at = row
+    return {
+        "folder_id": folder_id,
+        "name": name,
+        "created_at": created_at.isoformat() if created_at else None,
+    }
+
+
+def get_folders(user_id):
+    rows = execute_query("""
+        SELECT folder_id, name, created_at
+        FROM contract_folders
+        WHERE user_id = %s
+        ORDER BY lower(name)
+    """, (user_id,), fetchall=True) or []
+    return [_folder_dict(row) for row in rows]
+
+
+def create_folder(user_id, name):
+    """Raises psycopg2.errors.UniqueViolation if the name is taken."""
+    row = execute_query("""
+        INSERT INTO contract_folders (user_id, name)
+        VALUES (%s, %s)
+        RETURNING folder_id, name, created_at
+    """, (user_id, name), fetchone=True)
+    return _folder_dict(row)
+
+
+def rename_folder(user_id, folder_id, name):
+    """None when the folder does not belong to the user."""
+    row = execute_query("""
+        UPDATE contract_folders
+        SET name = %s
+        WHERE folder_id = %s AND user_id = %s
+        RETURNING folder_id, name, created_at
+    """, (name, folder_id, user_id), fetchone=True)
+    return _folder_dict(row) if row else None
+
+
+def delete_folder(user_id, folder_id):
+    """Its contracts become unfiled. False when not found."""
+    row = execute_query("""
+        DELETE FROM contract_folders
+        WHERE folder_id = %s AND user_id = %s
+        RETURNING folder_id
+    """, (folder_id, user_id), fetchone=True)
+    return row is not None
+
+
+def move_contracts_to_folder(user_id, contract_ids, folder_id):
+    """
+    Move the user's contracts into folder_id (None = unfiled). The folder
+    must belong to the same user. Returns the number of contracts moved,
+    or None when the folder was not found.
+    """
+    if folder_id is not None:
+        owner = execute_query(
+            "SELECT 1 FROM contract_folders WHERE folder_id = %s AND user_id = %s",
+            (folder_id, user_id),
+            fetchone=True,
+        )
+        if not owner:
+            return None
+
+    rows = execute_query("""
+        UPDATE contracts
+        SET folder_id = %s
+        WHERE user_id = %s AND contract_id = ANY(%s)
+        RETURNING contract_id
+    """, (folder_id, user_id, list(contract_ids)), fetchall=True) or []
+    return len(rows)
+
+
+def get_contract_signer_mails(contract_id):
+    """[(signer_id, signer_mail, status, signed_at)] in signing order."""
+    return execute_query("""
+        SELECT signer_id, signer_mail, status, signed_at
+        FROM contract_signers
+        WHERE contract_id = %s
+        ORDER BY position ASC
+    """, (contract_id,), fetchall=True) or []

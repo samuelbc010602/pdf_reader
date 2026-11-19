@@ -33,10 +33,17 @@ body,
   overflow: hidden;
 }
 
+/* Login: a full light page over the app (the auth page's own light
+   background shows through), with the card popping in. */
 .login-overlay {
   position: fixed;
   inset: 0;
   z-index: 9999;
-  background: white;
   overflow-y: auto;
+  background: #f5f7fc;
+}
+
+.login-overlay .auth-page {
+  min-height: 100%;
+  max-height: none;
 }

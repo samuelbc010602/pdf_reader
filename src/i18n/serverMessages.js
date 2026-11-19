@@ -1,0 +1,32 @@
+// Error messages the backend returns in English. The UI shows them through
+// t(err.message), so they are listed here for scripts/check-translations.mjs.
+// Keep in sync when adding user-facing errors to backend/routes.
+export const SERVER_MESSAGES = [
+  "All fields are required",
+  "An email address is required to receive the contract link.",
+  "Contract not found.",
+  "Could not confirm contract signing.",
+  "Could not fetch the PDF from Signits.",
+  "Could not fetch the signer PDF from Signits.",
+  "Could not resend. Please try again.",
+  "Could not retrieve the contract PDF.",
+  "Could not retrieve the contract.",
+  "Could not retrieve the signer PDF.",
+  "Current password is incorrect",
+  "Email is already registered",
+  "Enter a valid email address",
+  "Invalid email or password",
+  "Invalid input",
+  "LLM signing instructions are required.",
+  "MitID can only be re-sent after the signer has returned the signed PDF by email.",
+  "Name is too long",
+  "No signature proof is available for this contract.",
+  "No signature proof is available for this signer.",
+  "No signer has signed this contract yet.",
+  "No signers provided",
+  "Signer not found.",
+  "Something went wrong. Please try again.",
+  "The signing email cannot be re-sent for this signer right now.",
+  "This signer was updated in the meantime. Refresh and try again.",
+  "Unsupported language",
+];

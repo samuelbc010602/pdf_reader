@@ -12,7 +12,7 @@ from google.genai import types
 from langfuse import get_client
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
-from mcp_server.rag import rag
+from mcp_server.rag import rag_with_report, describe_selection
 
 
 load_dotenv()
@@ -261,13 +261,29 @@ async def ask_mcp_pdf_with_tracing(
             pdf_bytes = bytes.fromhex(data["file_data"])
             prompt = data["prompt"]
 
-            # 2. Prepare Gemini input.
+            # 2. RAG: keep only the pages relevant to the instructions
+            #    (rules documented in mcp_server/rag.py).
+            try:
+                pdf_bytes, selection = rag_with_report(pdf_bytes, prompt)
+                print(
+                    f"RAG kept pages "
+                    f"{[p['page'] for p in selection['kept']]} "
+                    f"of {selection['total_pages']}",
+                    flush=True,
+                )
+                selection_note = describe_selection(selection)
+            except Exception as exc:
+                # Never block the signing check on retrieval problems.
+                print(f"RAG failed, sending the full PDF: {exc}", flush=True)
+                selection, selection_note = None, ""
+
+            # 3. Prepare Gemini input.
             contents = [
                 types.Part.from_bytes(
                     data=pdf_bytes,
                     mime_type="application/pdf"
                 ),
-                sys_prompt + prompt,
+                sys_prompt + "\n" + selection_note + "\n\n" + prompt,
             ]
 
             config = types.GenerateContentConfig(
@@ -275,7 +291,7 @@ async def ask_mcp_pdf_with_tracing(
                 response_schema=SignerDecision,
             )
 
-            # 3. Generate response with automatic model fallback.
+            # 4. Generate response with automatic model fallback.
             result_dict = await generate_with_fallback(
                 contents=contents,
                 config=config,

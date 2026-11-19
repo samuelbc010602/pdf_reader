@@ -1,4 +1,4 @@
-export const DEV_MODE = true;
+export const DEV_MODE = false;
 
 export const DEV_USER = {
   id: 1,

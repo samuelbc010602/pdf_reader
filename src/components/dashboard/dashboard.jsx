@@ -2,10 +2,11 @@
 import {
   AuthContext,
   NavigationContext,
-} from "@/App";
+} from "@/contexts";
 
 import { apiFetch } from "@/api";
-import { useContext, useEffect, useState } from "react";
+import { confirmDialog } from "@/components/dialog/dialog";
+import { useCallback, useContext, useEffect, useMemo, useState } from "react";
 
 import {
   FaTimes,
@@ -17,9 +18,23 @@ import {
   FaChevronUp,
   FaEye,
   FaDownload,
+  FaSearch,
+  FaExclamationCircle,
+  FaEnvelope,
+  FaRedo,
+  FaCheck,
+  FaHourglassHalf,
 } from "react-icons/fa";
 
+import {
+  FolderSidebar,
+  MoveToFolderMenu,
+  CONTRACT_DRAG_TYPE,
+  ALL_FOLDERS,
+  UNFILED,
+} from "./folders";
 import "./dashboard.css";
+import { t as translateNow, getLocale, useI18n } from "@/i18n";
 
 // --------------------------------------------------
 // Helpers
@@ -115,6 +130,20 @@ const getOrderedSigners = (contract) => {
     }));
 };
 
+// Final PDFs exist once the contract is completed or (per-signer
+// contracts) at least one signer has signed.
+const hasSignedPdf = (contract, usesSignerHistory) => {
+  if (["completed", "signed"].includes(normalizeStatus(contract.status))) {
+    return true;
+  }
+  return (
+    usesSignerHistory &&
+    (contract.signers ?? []).some((signer) =>
+      ["completed", "signed"].includes(normalizeStatus(signer.status))
+    )
+  );
+};
+
 const formatDate = (date) => {
   if (!date) return "—";
 
@@ -122,7 +151,7 @@ const formatDate = (date) => {
 
   if (Number.isNaN(parsedDate.getTime())) return "—";
 
-  return parsedDate.toLocaleDateString(undefined, {
+  return parsedDate.toLocaleDateString(getLocale(), {
     year: "numeric",
     month: "short",
     day: "numeric",
@@ -136,7 +165,7 @@ const formatDateTime = (date) => {
 
   if (Number.isNaN(parsedDate.getTime())) return null;
 
-  return parsedDate.toLocaleString(undefined, {
+  return parsedDate.toLocaleString(getLocale(), {
     year: "numeric",
     month: "short",
     day: "numeric",
@@ -151,26 +180,258 @@ const normalizeStatus = (status) => {
   return normalized === "signed" ? "completed" : normalized;
 };
 
+// English labels for statuses / signing methods (translated by t()).
+const STATUS_LABELS = {
+  queued: "Queued",
+  pending: "Pending",
+  in_progress: "In progress",
+  sending_mail: "Sending email",
+  awaiting_email: "Awaiting email",
+  awaiting_user_confirmation: "Awaiting confirmation",
+  submitting_eid: "Submitting to MitID",
+  awaiting_eid_approval: "Awaiting MitID",
+  resending: "Resending",
+  completed: "Completed",
+  declined: "Declined",
+  failed: "Failed",
+  cancelled: "Cancelled",
+  unknown: "Unknown",
+  eid: "eID",
+  mail: "Email",
+};
+
 const formatStatus = (status) => {
-  return normalizeStatus(status)
-    .replaceAll("_", " ")
-    .replace(/\b\w/g, (char) => char.toUpperCase());
+  const normalized = normalizeStatus(status);
+  const label =
+    STATUS_LABELS[normalized] ??
+    normalized.replaceAll("_", " ").replace(/\b\w/g, (char) => char.toUpperCase());
+
+  return translateNow(label);
 };
 
 const getStatusClass = (status) => {
   return normalizeStatus(status).replaceAll("_", "-");
 };
 
+// How far each status has come in the email -> MitID flow (index of the last
+// finished step). Used when a timestamp is missing (older signer rows).
+const STATUS_STAGE = {
+  queued: -1,
+  sending_mail: -1,
+  awaiting_email: 0,
+  awaiting_user_confirmation: 1,
+  submitting_eid: 1,
+  awaiting_eid_approval: 2,
+  declined: 2,
+  completed: 3,
+};
+
+// The four signing steps of a signer, each with state
+// done | current | pending | failed and a display time.
+const getSignerSteps = (signer) => {
+  const status = normalizeStatus(signer.status);
+  const declined = status === "declined";
+  const stage = STATUS_STAGE[status];
+
+  const steps = [
+    {
+      key: "mail",
+      label: translateNow("Email sent"),
+      time: signer.mail_sent_at,
+      count: signer.mail_sent_count,
+    },
+    {
+      key: "reply",
+      label: translateNow("Signed by email"),
+      time: signer.email_received_at,
+    },
+    {
+      key: "eid",
+      label: translateNow("MitID request sent"),
+      time: signer.eid_sent_at,
+      count: signer.eid_sent_count,
+    },
+    {
+      key: "signed",
+      label: translateNow(declined ? "Declined MitID" : "Signed with MitID"),
+      time: declined ? signer.declined_at : signer.signed_at,
+    },
+  ];
+
+  let currentAssigned = ["queued", "resending", "failed"].includes(status);
+
+  return steps.map((step, index) => {
+    let state;
+
+    if (declined && index === 3) {
+      state = "failed";
+    } else if (step.time || (stage !== undefined && index <= stage)) {
+      state = "done";
+    } else if (!currentAssigned && !declined) {
+      state = "current";
+      currentAssigned = true;
+    } else {
+      state = "pending";
+    }
+
+    const timeText =
+      formatDateTime(step.time) ||
+      (state === "done"
+        ? translateNow("Done")
+        : state === "current"
+          ? translateNow("Waiting…")
+          : "—");
+
+    return { ...step, state, timeText };
+  });
+};
+
+// Quick "who has signed?" state of a signer.
+const SIGNED_STATES = ["completed"];
+const STOPPED_STATES = ["declined", "failed", "cancelled"];
+
+const signerState = (signer) => {
+  const status = normalizeStatus(signer.status);
+  if (SIGNED_STATES.includes(status)) return "signed";
+  if (STOPPED_STATES.includes(status)) return "stopped";
+  if (status === "awaiting_user_confirmation") return "action";
+  return "waiting";
+};
+
+const isContractOpen = (contract) =>
+  !["completed", "failed", "declined", "cancelled"].includes(normalizeStatus(contract.status));
+
+// Progress bar + one chip per signer, shown on every contract row so the
+// user can see at a glance who has (not) signed without opening it.
+function SignerSummary({ contract, onOpenHistory }) {
+  const signers = getOrderedSigners(contract);
+  if (!signers.length) return null;
+
+  const signed = signers.filter((signer) => signerState(signer) === "signed").length;
+  const percent = Math.round((signed / signers.length) * 100);
+
+  const icon = {
+    signed: <FaCheck />,
+    stopped: <FaTimes />,
+    action: <FaExclamationCircle />,
+    waiting: <FaHourglassHalf />,
+  };
+
+  return (
+    <div className="signer-summary">
+      <div className="signer-summary__progress">
+        <span className="signer-summary__count">
+          {translateNow("{signed} of {total} signed", { signed, total: signers.length })}
+        </span>
+        <span
+          className="signer-summary__bar"
+          role="progressbar"
+          aria-valuemin={0}
+          aria-valuemax={signers.length}
+          aria-valuenow={signed}
+          aria-label={translateNow("Signatures collected")}
+        >
+          <span style={{ width: `${percent}%` }} />
+        </span>
+      </div>
+
+      <ul className="signer-chips">
+        {signers.map((signer, index) => {
+          const state = signerState(signer);
+          const when =
+            state === "signed"
+              ? formatDateTime(signer.signed_at)
+              : state === "stopped"
+                ? formatDateTime(signer.declined_at)
+                : null;
+          const tooltip = [
+            `${signer.name || translateNow("Unknown signer")} <${signer.mail || "—"}>`,
+            formatStatus(signer.status) + (when ? ` · ${when}` : ""),
+          ].join("\n");
+
+          const content = (
+            <>
+              <span className="signer-chip__icon" aria-hidden="true">{icon[state]}</span>
+              <span className="signer-chip__name">{signer.name || signer.mail}</span>
+              <span className="sr-only">: {formatStatus(signer.status)}</span>
+            </>
+          );
+
+          return (
+            <li key={signer.signer_id ?? index}>
+              {onOpenHistory ? (
+                <button
+                  type="button"
+                  className={`signer-chip signer-chip--${state}`}
+                  title={tooltip}
+                  onClick={onOpenHistory}
+                >
+                  {content}
+                </button>
+              ) : (
+                <span className={`signer-chip signer-chip--${state}`} title={tooltip}>
+                  {content}
+                </span>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
+// Selected folder, remembered per browser (a convenience only).
+const FOLDER_KEY = "dashboard-folder-v1";
+
+const loadSelectedFolder = () => {
+  try {
+    const raw = window.localStorage.getItem(FOLDER_KEY);
+    if (!raw || raw === ALL_FOLDERS) return ALL_FOLDERS;
+    if (raw === UNFILED) return UNFILED;
+    const id = Number(raw);
+    return Number.isInteger(id) ? id : ALL_FOLDERS;
+  } catch {
+    return ALL_FOLDERS;
+  }
+};
+
+const saveSelectedFolder = (value) => {
+  try {
+    window.localStorage.setItem(FOLDER_KEY, String(value));
+  } catch {
+    // Storage unavailable: just don't remember.
+  }
+};
+
 // --------------------------------------------------
 // Dashboard
 // --------------------------------------------------
 
-export default function Dashboard({ onCancel }) {
-  const { user } = useContext(AuthContext);
-  const { activePage } = useContext(NavigationContext);
+// guestToken: render a single contract for a sender without an account
+// (opened from the mailed /contract-access/<token> link). All requests then
+// go to /api/contract-access/<token>/... which only exposes that contract.
+export default function Dashboard({ onCancel, guestToken = null }) {
+  const { t, setLanguage } = useI18n();
+  const { user } = useContext(AuthContext) ?? {};
+  const { activePage } = useContext(NavigationContext) ?? {};
+
+  const isGuest = Boolean(guestToken);
+  const apiBase = isGuest
+    ? `/api/contract-access/${encodeURIComponent(guestToken)}`
+    : "/api/dashboard";
 
   const [contracts, setContracts] = useState([]);
-  const [proceedLoading, setProceedLoading] = useState(null);
+
+  // Folders (logged-in users only).
+  const [folders, setFolders] = useState([]);
+  const [selectedFolder, setSelectedFolderState] = useState(loadSelectedFolder);
+  const [folderMenu, setFolderMenu] = useState(null); // contract_id with open "Move" menu
+
+  const setSelectedFolder = useCallback((value) => {
+    setSelectedFolderState(value);
+    saveSelectedFolder(value);
+  }, []);
   const [confirmationLoading, setConfirmationLoading] = useState(null);
 
   const [stats, setStats] = useState({
@@ -183,38 +444,136 @@ export default function Dashboard({ onCancel }) {
   const [error, setError] = useState("");
 
   const [activeFilter, setActiveFilter] = useState("all");
+
+  // Search / filters
+  const [searchQuery, setSearchQuery] = useState("");
+  const [signerFilter, setSignerFilter] = useState("all");
+  const [methodFilter, setMethodFilter] = useState("all");
+  const [sortOrder, setSortOrder] = useState("newest");
   const [expandedContract, setExpandedContract] = useState(null);
 
   // PDF loading state
   const [pdfLoading, setPdfLoading] = useState(null);
 
-  // AI review state
-  const [changeReviews, setChangeReviews] = useState({});
-  const [reviewLoading, setReviewLoading] = useState(null);
-  const [reviewErrors, setReviewErrors] = useState({});
+  // Resend state per "<signer_id>-<kind>": "sending" | "sent".
+  const [resendState, setResendState] = useState({});
+
+  // Bumped to re-fetch the contracts in the background (after a resend).
+  const [reloadTick, setReloadTick] = useState(0);
+
+  // Key of the open PDF menu ("contract-<id>" / "signer-<id>-<id>").
+  const [pdfMenu, setPdfMenu] = useState(null);
+  // Open the menu upwards when there is not enough room below the button.
+  const [pdfMenuUp, setPdfMenuUp] = useState(false);
+
+  // Close the PDF menu when clicking outside it.
+  useEffect(() => {
+    if (!pdfMenu) return undefined;
+
+    const close = (event) => {
+      if (!event.target.closest?.(".pdf-menu")) setPdfMenu(null);
+    };
+
+    document.addEventListener("mousedown", close);
+    return () => document.removeEventListener("mousedown", close);
+  }, [pdfMenu]);
+
+  const handleResend = async (contract, signer, kind) => {
+    const key = `${signer.signer_id}-${kind}`;
+    const status = normalizeStatus(signer.status);
+
+    if (status === "declined") {
+      const name = signer.name || t("The signer");
+      const confirmed = await confirmDialog({
+        tone: "warning",
+        title: t("{name} declined MitID signing", { name }),
+        message:
+          kind === "mail"
+            ? t("Send the signing email again? They will have to sign the PDF and reply before MitID.")
+            : t("Create a new MitID request from the PDF they already signed by email?"),
+        confirmLabel: kind === "mail" ? t("Restart with email") : t("New MitID request"),
+      });
+
+      if (!confirmed) return;
+    }
+
+    try {
+      setError("");
+      setResendState((current) => ({ ...current, [key]: "sending" }));
+
+      await apiFetch(
+        `${apiBase}/contracts/${encodeURIComponent(contract.contract_id)}/signers/${encodeURIComponent(signer.signer_id)}/resend`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ kind }),
+        }
+      );
+
+      setResendState((current) => ({ ...current, [key]: "sent" }));
+
+      // Show "Resending" right away, then pick up the real status.
+      setContracts((current) =>
+        current.map((item) =>
+          item.contract_id !== contract.contract_id
+            ? item
+            : {
+                ...item,
+                signers: item.signers.map((s) =>
+                  s.signer_id === signer.signer_id
+                    ? { ...s, status: "resending", can_resend_mail: false, can_resend_eid: false }
+                    : s
+                ),
+              }
+        )
+      );
+      window.setTimeout(() => setReloadTick((tick) => tick + 1), 4000);
+      window.setTimeout(() => setReloadTick((tick) => tick + 1), 15000);
+    } catch (err) {
+      setResendState((current) => ({ ...current, [key]: null }));
+      setError(t(err.message || "Could not resend."));
+    }
+  };
 
   // --------------------------------------------------
   // Fetch dashboard data
   // --------------------------------------------------
 
   useEffect(() => {
-    if (activePage !== "dashboard" || !user) {
+    if (!isGuest && (activePage !== "dashboard" || !user)) {
       setLoading(false);
       return;
     }
 
     let cancelled = false;
 
-    async function fetchDashboard() {
+    async function fetchDashboard({ background = false } = {}) {
       try {
-        setLoading(true);
+        if (!background) setLoading(true);
         setError("");
 
-        const data = await apiFetch("/api/dashboard/contracts");
+        const [data, folderData] = await Promise.all([
+          apiFetch(`${apiBase}/contracts`),
+          // Folders are optional: the contracts still show if this fails.
+          isGuest
+            ? Promise.resolve(null)
+            : apiFetch("/api/dashboard/folders").catch((err) => {
+                console.error("Could not load folders:", err);
+                return null;
+              }),
+        ]);
 
         if (cancelled) return;
 
         setContracts(data.contracts || []);
+        if (folderData) setFolders(folderData.folders || []);
+
+        // Guests only have one contract: keep it open, and show the page
+        // in the contract's language (the one its mails were sent in).
+        if (isGuest && data.contracts?.length) {
+          setExpandedContract(data.contracts[0].contract_id);
+          if (data.contracts[0].language) setLanguage(data.contracts[0].language);
+        }
         
         setStats(
           data.stats || {
@@ -228,7 +587,9 @@ export default function Dashboard({ onCancel }) {
 
         if (!cancelled) {
           setError(
-            "Could not load your contracts. Please try again."
+            isGuest
+              ? t(err.message || "This contract link is invalid or has expired.")
+              : t("Could not load your contracts. Please try again.")
           );
         }
       } finally {
@@ -238,24 +599,108 @@ export default function Dashboard({ onCancel }) {
       }
     }
 
-    fetchDashboard();
+    fetchDashboard({ background: reloadTick > 0 });
+
+    // Guests have no other way to refresh: poll for status updates.
+    const interval = isGuest
+      ? setInterval(() => fetchDashboard({ background: true }), 30000)
+      : null;
 
     return () => {
       cancelled = true;
+      if (interval) clearInterval(interval);
     };
-  }, [user, activePage]);
+  }, [user, activePage, isGuest, apiBase, reloadTick, setLanguage]);
 
-  const get_llm_status = async (contract) => { 
-    try{
-      const data = await apiFetch(`/api/dashboard/contracts/${contract}/llm`);
-      setLlmStatusses(llmStatuses => ({
-        ...llmStatuses,
-        contract:data.res
-      }))
-    }catch(err){
-      console.error("Could not load llm statusses for contract",contract)
+  // --------------------------------------------------
+  // Folders
+  // --------------------------------------------------
+
+  const sortFolders = (list) =>
+    [...list].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
+
+  // Returns the new folder, or null (the error is shown).
+  const createFolder = async (name) => {
+    try {
+      setError("");
+      const { folder } = await apiFetch("/api/dashboard/folders", {
+        method: "POST",
+        body: JSON.stringify({ name }),
+      });
+      setFolders((current) => sortFolders([...current, folder]));
+      return folder;
+    } catch (err) {
+      setError(t(err.message || "Could not create the folder."));
+      return null;
     }
-  }
+  };
+
+  const renameFolder = async (folder, name) => {
+    try {
+      setError("");
+      const { folder: updated } = await apiFetch(
+        `/api/dashboard/folders/${encodeURIComponent(folder.folder_id)}`,
+        { method: "PATCH", body: JSON.stringify({ name }) }
+      );
+      setFolders((current) =>
+        sortFolders(current.map((item) => (item.folder_id === updated.folder_id ? updated : item)))
+      );
+      return true;
+    } catch (err) {
+      setError(t(err.message || "Could not rename the folder."));
+      return false;
+    }
+  };
+
+  const deleteFolder = async (folder) => {
+    const count = contracts.filter((c) => c.folder_id === folder.folder_id).length;
+    const confirmed = await confirmDialog({
+      tone: "danger",
+      title: t("Delete the folder “{name}”?", { name: folder.name }),
+      message: count
+        ? t("Its {n} contracts are kept and moved to Unfiled.", { n: count })
+        : t("The folder is empty."),
+      confirmLabel: t("Delete folder"),
+    });
+    if (!confirmed) return;
+
+    try {
+      setError("");
+      await apiFetch(`/api/dashboard/folders/${encodeURIComponent(folder.folder_id)}`, {
+        method: "DELETE",
+      });
+      setFolders((current) => current.filter((item) => item.folder_id !== folder.folder_id));
+      setContracts((current) =>
+        current.map((c) => (c.folder_id === folder.folder_id ? { ...c, folder_id: null } : c))
+      );
+      if (selectedFolder === folder.folder_id) setSelectedFolder(ALL_FOLDERS);
+    } catch (err) {
+      setError(t(err.message || "Could not delete the folder."));
+    }
+  };
+
+  // Optimistic: the row moves right away and moves back if the request fails.
+  const moveContract = async (contractId, folderId) => {
+    const previous = contracts.find((c) => c.contract_id === contractId)?.folder_id ?? null;
+    if (previous === folderId) return;
+
+    const setFolderOf = (value) =>
+      setContracts((current) =>
+        current.map((c) => (c.contract_id === contractId ? { ...c, folder_id: value } : c))
+      );
+
+    setFolderOf(folderId);
+    try {
+      setError("");
+      await apiFetch("/api/dashboard/contracts/move", {
+        method: "POST",
+        body: JSON.stringify({ contract_ids: [contractId], folder_id: folderId }),
+      });
+    } catch (err) {
+      setFolderOf(previous);
+      setError(t(err.message || "Could not move the contracts."));
+    }
+  };
 
   // --------------------------------------------------
   // Fetch and validate PDF
@@ -267,10 +712,14 @@ export default function Dashboard({ onCancel }) {
 
 
 const handleConfirmContract = async (contract) => {
-  const confirmed = window.confirm(
-    "The LLM has halted the signing process and requested confirmation.\n\n" +
-    "Do you want to approve proceeding with this contract?"
-  );
+  const confirmed = await confirmDialog({
+    tone: "warning",
+    title: t("Continue signing?"),
+    message: t("The LLM check stopped the signing of “{title}”. Approve to continue anyway.", {
+      title: contract.title || t("Untitled contract"),
+    }),
+    confirmLabel: t("Confirm & proceed"),
+  });
 
   if (!confirmed) return;
 
@@ -281,7 +730,7 @@ const handleConfirmContract = async (contract) => {
     setError("");
 
     const response = await apiFetch(
-      `/api/dashboard/contracts/${encodeURIComponent(contractId)}/confirm`,
+      `${apiBase}/contracts/${encodeURIComponent(contractId)}/confirm`,
       {
         method: "POST",
         headers: {
@@ -306,7 +755,7 @@ const handleConfirmContract = async (contract) => {
     console.error("Could not confirm contract:", err);
 
     setError(
-      err.message || "Could not confirm contract signing."
+      t(err.message || "Could not confirm contract signing.")
     );
   } finally {
     setConfirmationLoading(null);
@@ -321,13 +770,13 @@ const handleConfirmContract = async (contract) => {
     });
 
     if (!response.ok) {
-      let message = "Could not retrieve the PDF.";
+      let message = t("Could not retrieve the PDF.");
 
       try {
         const body = await response.json();
 
         if (body?.error || body?.message) {
-          message = body.error || body.message;
+          message = t(body.error || body.message);
         }
       } catch {
         // Response was not JSON.
@@ -345,7 +794,7 @@ const handleConfirmContract = async (contract) => {
     const signature = String.fromCharCode(...header);
 
     if (signature !== "%PDF-") {
-      throw new Error("The server did not return a valid PDF.");
+      throw new Error(t("The server did not return a valid PDF."));
     }
 
     return blob;
@@ -372,275 +821,187 @@ const handleConfirmContract = async (contract) => {
   };
 
   // --------------------------------------------------
-  // Contract-level PDF actions
-  // Used when waitForPdfApproval = false
+  // PDF actions (contract and individual signer)
+  // variant: "document", "proof" or "full" (document + signature proof)
   // --------------------------------------------------
 
-  const handleDownloadPdf = async (contract) => {
-    const loadingKey = `contract-${contract.contract_id}`;
+  const contractPdfUrl = (contract, variant) =>
+    `${apiBase}/contracts/${encodeURIComponent(
+      contract.contract_id
+    )}/pdf?variant=${variant}`;
 
-    try {
-      setError("");
-      setPdfLoading(loadingKey);
+  const signerPdfUrl = (contract, signer, variant) =>
+    `${apiBase}/contracts/${encodeURIComponent(
+      contract.contract_id
+    )}/signers/${encodeURIComponent(signer.signer_id)}/pdf?variant=${variant}`;
 
-      const blob = await fetchPdf(
-        `/api/dashboard/contracts/${encodeURIComponent(
-          contract.contract_id
-        )}/pdf`
-      );
-
-      downloadBlob(
-        blob,
-        `${getSafeFilename(contract.title)}.pdf`
-      );
-    } catch (err) {
-      console.error("PDF download failed:", err);
-      setError(err.message || "Could not download the contract.");
-    } finally {
-      setPdfLoading(null);
-    }
+  const PDF_VARIANT_SUFFIX = {
+    document: "",
+    proof: "_signeringsbevis",
+    full: "_med_signeringsbevis",
   };
 
-  const handleViewPdf = async (contract) => {
-    const loadingKey = `contract-${contract.contract_id}`;
+  // target: { url, filename, loadingKey }
+  const handlePdfAction = async (action, { url, filename, loadingKey }) => {
+    setPdfMenu(null);
+    setError("");
 
-    const popup = window.open("", "_blank");
+    // Open the tab synchronously, otherwise popup blockers stop it.
+    const popup = action === "view" ? window.open("", "_blank") : null;
 
-    if (!popup) {
-      setError("Please allow popups to view the PDF.");
-      return;
-    }
-
-    try {
-      setError("");
-      setPdfLoading(loadingKey);
-
-      popup.document.write(`
-        <!DOCTYPE html>
-        <html>
-          <head>
-            <title>Loading PDF...</title>
-          </head>
-          <body style="
-            margin: 0;
-            display: flex;
-            justify-content: center;
-            align-items: center;
-            height: 100vh;
-            font-family: Arial, sans-serif;
-            color: #334155;
-          ">
-            Loading PDF...
-          </body>
-        </html>
-      `);
-
-      const blob = await fetchPdf(
-        `/api/dashboard/contracts/${encodeURIComponent(
-          contract.contract_id
-        )}/pdf`
-      );
-
-      const url = window.URL.createObjectURL(blob);
-
-      popup.addEventListener(
-        "beforeunload",
-        () => window.URL.revokeObjectURL(url),
-        { once: true }
-      );
-
-      popup.location.href = url;
-    } catch (err) {
-      console.error("PDF preview failed:", err);
-
-      if (!popup.closed) {
-        popup.close();
-      }
-
-      setError(err.message || "Could not open the contract.");
-    } finally {
-      setPdfLoading(null);
-    }
-  };
-
-  // --------------------------------------------------
-  // Individual signer PDF actions
-  // Used when waitForPdfApproval = true
-  // --------------------------------------------------
-
-  const handleDownloadSignerPdf = async (contract, signer) => {
-    const loadingKey =
-      `signer-${contract.contract_id}-${signer.signer_id}`;
-
-    try {
-      setError("");
-      setPdfLoading(loadingKey);
-
-      if (!signer.version_id) {
-        throw new Error(
-          "No Signits contract ID was found for this signer."
-        );
-      }
-
-      const blob = await fetchPdf(
-        `/api/dashboard/contracts/${encodeURIComponent(
-          contract.contract_id
-        )}/signers/${encodeURIComponent(
-          signer.signer_id
-        )}/pdf`
-      );
-
-      const filename = [
-        getSafeFilename(contract.title),
-        `signer-${signer.position ?? signer.signer_id}`,
-        `signits-${signer.version_id}`,
-      ].join("_");
-
-      downloadBlob(blob, `${filename}.pdf`);
-    } catch (err) {
-      console.error("Signer PDF download failed:", err);
-      setError(
-        err.message || "Could not download the signer PDF."
-      );
-    } finally {
-      setPdfLoading(null);
-    }
-  };
-
-  const handleViewSignerPdf = async (contract, signer) => {
-    const loadingKey =
-      `signer-${contract.contract_id}-${signer.signer_id}`;
-
-    const popup = window.open("", "_blank");
-
-    if (!popup) {
-      setError("Please allow popups to view the PDF.");
-      return;
-    }
-
-    try {
-      setError("");
-      setPdfLoading(loadingKey);
-
-      if (!signer.version_id) {
-        throw new Error(
-          "No Signits contract ID was found for this signer."
-        );
+    if (action === "view") {
+      if (!popup) {
+        setError(t("Please allow popups to view the PDF."));
+        return;
       }
 
       popup.document.write(`
         <!DOCTYPE html>
         <html>
-          <head>
-            <title>Loading signer PDF...</title>
-          </head>
-          <body style="
-            margin: 0;
-            display: flex;
-            justify-content: center;
-            align-items: center;
-            height: 100vh;
-            font-family: Arial, sans-serif;
-            color: #334155;
-          ">
-            Loading signed PDF...
+          <head><title>${t("Loading PDF...")}</title></head>
+          <body style="margin:0;display:flex;justify-content:center;align-items:center;height:100vh;font-family:Arial,sans-serif;color:#334155;">
+            ${t("Loading PDF...")}
           </body>
         </html>
       `);
+    }
 
-      const blob = await fetchPdf(
-        `/api/dashboard/contracts/${encodeURIComponent(
-          contract.contract_id
-        )}/signers/${encodeURIComponent(
-          signer.signer_id
-        )}/pdf`
-      );
+    try {
+      setPdfLoading(loadingKey);
 
-      const url = window.URL.createObjectURL(blob);
+      const blob = await fetchPdf(url);
+
+      if (action === "download") {
+        downloadBlob(blob, filename);
+        return;
+      }
+
+      const objectUrl = window.URL.createObjectURL(blob);
 
       popup.addEventListener(
         "beforeunload",
-        () => window.URL.revokeObjectURL(url),
+        () => window.URL.revokeObjectURL(objectUrl),
         { once: true }
       );
 
-      popup.location.href = url;
+      popup.location.href = objectUrl;
     } catch (err) {
-      console.error("Signer PDF preview failed:", err);
+      console.error(`PDF ${action} failed:`, err);
 
-      if (!popup.closed) {
-        popup.close();
-      }
+      if (popup && !popup.closed) popup.close();
 
-      setError(
-        err.message || "Could not open the signer PDF."
-      );
+      setError(err.message || t("Could not retrieve the PDF."));
     } finally {
       setPdfLoading(null);
     }
   };
 
-  // --------------------------------------------------
-  // AI change review
-  // --------------------------------------------------
+  const contractPdfTarget = (contract) => (variant) => ({
+    url: contractPdfUrl(contract, variant),
+    filename: `${getSafeFilename(contract.title)}${PDF_VARIANT_SUFFIX[variant]}.pdf`,
+    loadingKey: `contract-${contract.contract_id}`,
+  });
 
-  const handleReviewChanges = async (
-    contract,
-    signer,
-    previousSigner
-  ) => {
-    const reviewKey =
-      `${contract.contract_id}-${signer.signer_id}`;
+  const signerPdfTarget = (contract, signer) => (variant) => ({
+    url: signerPdfUrl(contract, signer, variant),
+    filename: `${[
+      getSafeFilename(contract.title),
+      `signer-${signer.position ?? signer.signer_id}`,
+    ].join("_")}${PDF_VARIANT_SUFFIX[variant]}.pdf`,
+    loadingKey: `signer-${contract.contract_id}-${signer.signer_id}`,
+  });
 
-    try {
-      setReviewLoading(reviewKey);
+  // One button that opens a menu: each PDF variant can be viewed or downloaded.
+  const renderPdfMenu = ({ menuKey, label, loading, targetFor, scope }) => {
+    const open = pdfMenu === menuKey;
+    const options = [
+      {
+        variant: "document",
+        title: t("Signed document"),
+        hint: t("The signed PDF without proof pages"),
+      },
+      {
+        variant: "proof",
+        title: t("Signature proof"),
+        hint:
+          scope === "contract"
+            ? t("Signature proof for all signers")
+            : t("Signature proof for this signer"),
+      },
+      {
+        variant: "full",
+        title: t("Document + signature proof"),
+        hint: t("The signed PDF followed by the proof pages"),
+      },
+    ];
 
-      setReviewErrors((current) => ({
-        ...current,
-        [reviewKey]: "",
-      }));
+    return (
+      <div className="pdf-menu">
+        <button
+          className="btn-icon-text"
+          type="button"
+          disabled={loading}
+          aria-expanded={open}
+          aria-haspopup="menu"
+          onClick={(event) => {
+            if (open) {
+              setPdfMenu(null);
+              return;
+            }
+            const rect = event.currentTarget.getBoundingClientRect();
+            setPdfMenuUp(window.innerHeight - rect.bottom < 260 && rect.top > 260);
+            setPdfMenu(menuKey);
+          }}
+        >
+          <FaFileAlt />
+          {loading ? t("Loading...") : label}
+          <FaChevronDown />
+        </button>
 
-      const response = await apiFetch(
-        `/api/dashboard/contracts/${encodeURIComponent(
-          contract.contract_id
-        )}/review-changes`,
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            previous_signer_id: previousSigner.signer_id,
-            current_signer_id: signer.signer_id,
-            previous_version_id: previousSigner.version_id,
-            current_version_id: signer.version_id,
-          }),
-        }
-      );
+        {open && (
+          <div
+            className={`pdf-menu__list ${pdfMenuUp ? "pdf-menu__list--up" : ""}`}
+            role="menu"
+          >
+            {options.map(({ variant, title, hint }) => (
+              <div className="pdf-menu__row" key={variant}>
+                <span className="pdf-menu__text">
+                  <strong>{title}</strong>
+                  <small>{hint}</small>
+                </span>
 
-      setChangeReviews((current) => ({
-        ...current,
-        [reviewKey]: response,
-      }));
-    } catch (err) {
-      console.error("AI change review failed:", err);
-
-      setReviewErrors((current) => ({
-        ...current,
-        [reviewKey]:
-          err.message || "Could not review contract changes.",
-      }));
-    } finally {
-      setReviewLoading(null);
-    }
+                <span className="pdf-menu__buttons">
+                  <button
+                    type="button"
+                    role="menuitem"
+                    title={`${t("View")}: ${title}`}
+                    onClick={() => handlePdfAction("view", targetFor(variant))}
+                  >
+                    <FaEye /> {t("View")}
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    title={`${t("Download")}: ${title}`}
+                    onClick={() => handlePdfAction("download", targetFor(variant))}
+                  >
+                    <FaDownload /> {t("Download")}
+                  </button>
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    );
   };
 
   // --------------------------------------------------
   // User information
   // --------------------------------------------------
 
-  const name = user?.name || user?.username || "User";
-  const email = user?.mail || user?.email || "No email available";
+  const name = user?.name || user?.username || t("User");
+  const email = user?.mail || user?.email || t("No email available");
 
   const initials = name
     .split(" ")
@@ -654,21 +1015,150 @@ const handleConfirmContract = async (contract) => {
   // Filter contracts
   // --------------------------------------------------
 
-  const filteredContracts = contracts.filter((contract) => {
+  // Distinct signers / methods for the filter dropdowns.
+  const signerOptions = useMemo(() => {
+    const byMail = new Map();
+    contracts.forEach((contract) =>
+      (contract.signers ?? []).forEach((signer) => {
+        const mail = (signer.mail || signer.email || "").toLowerCase();
+        if (mail && !byMail.has(mail)) byMail.set(mail, signer.name || mail);
+      })
+    );
+    return [...byMail.entries()]
+      .map(([mail, name]) => ({ mail, name }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }, [contracts]);
+
+  const methodOptions = useMemo(
+    () => [...new Set(contracts.map((c) => c.sign_method).filter(Boolean))].sort(),
+    [contracts]
+  );
+
+  const needsAction = (contract) =>
+    contract.waitForConfirmation === true ||
+    (contract.signers ?? []).some(
+      (signer) => normalizeStatus(signer.status) === "awaiting_user_confirmation"
+    );
+
+  const matchesStatus = (contract) => {
     const status = normalizeStatus(contract.status);
-
     if (activeFilter === "all") return true;
-
+    if (activeFilter === "action") return needsAction(contract);
     if (activeFilter === "pending") {
-      return (
-        status !== "completed" &&
-        status !== "failed" &&
-        status !== "declined"
-      );
+      return !["completed", "signed", "failed", "declined", "cancelled"].includes(status);
     }
-
+    if (activeFilter === "completed") return ["completed", "signed"].includes(status);
+    if (activeFilter === "failed") return ["failed", "declined", "cancelled"].includes(status);
     return status === activeFilter;
-  });
+  };
+
+  const matchesSearch = (contract) => {
+    const terms = searchQuery.toLowerCase().split(/\s+/).filter(Boolean);
+    if (!terms.length) return true;
+
+    const haystack = [
+      contract.title,
+      `#${contract.contract_id}`,
+      String(contract.contract_id),
+      contract.sign_method,
+      formatStatus(contract.status),
+      ...(contract.signers ?? []).flatMap((signer) => [
+        signer.name,
+        signer.mail || signer.email,
+        formatStatus(signer.status),
+      ]),
+    ]
+      .filter(Boolean)
+      .join(" ")
+      .toLowerCase();
+
+    // Every word must match somewhere (title, signer name, email, ...).
+    return terms.every((term) => haystack.includes(term));
+  };
+
+  const matchesSigner = (contract) =>
+    signerFilter === "all" ||
+    (contract.signers ?? []).some(
+      (signer) => (signer.mail || signer.email || "").toLowerCase() === signerFilter
+    );
+
+  const matchesMethod = (contract) =>
+    methodFilter === "all" || contract.sign_method === methodFilter;
+
+  const sorters = {
+    newest: (a, b) => new Date(b.created_at) - new Date(a.created_at),
+    oldest: (a, b) => new Date(a.created_at) - new Date(b.created_at),
+    title: (a, b) => (a.title || "").localeCompare(b.title || ""),
+    status: (a, b) => normalizeStatus(a.status).localeCompare(normalizeStatus(b.status)),
+  };
+
+  // A remembered folder that no longer exists falls back to "All".
+  const activeFolder =
+    selectedFolder === ALL_FOLDERS ||
+    selectedFolder === UNFILED ||
+    folders.some((folder) => folder.folder_id === selectedFolder)
+      ? selectedFolder
+      : ALL_FOLDERS;
+
+  const matchesFolder = (contract) =>
+    isGuest ||
+    activeFolder === ALL_FOLDERS ||
+    (activeFolder === UNFILED
+      ? contract.folder_id == null
+      : contract.folder_id === activeFolder);
+
+  const matchesFilters = (contract) =>
+    matchesStatus(contract) &&
+    matchesSearch(contract) &&
+    matchesSigner(contract) &&
+    matchesMethod(contract);
+
+  const filteredContracts = contracts
+    .filter((contract) => matchesFolder(contract) && matchesFilters(contract))
+    .sort(sorters[sortOrder]);
+
+  // Search results that are hidden because they are in another folder.
+  const matchesElsewhere =
+    activeFolder !== ALL_FOLDERS && searchQuery.trim()
+      ? contracts.filter((contract) => !matchesFolder(contract) && matchesFilters(contract)).length
+      : 0;
+
+  // Contracts (and those still awaiting signatures) per folder.
+  const { folderCounts, waitingCounts } = useMemo(() => {
+    const total = { all: contracts.length, unfiled: 0 };
+    const waiting = { all: 0, unfiled: 0 };
+    contracts.forEach((contract) => {
+      const key = contract.folder_id ?? UNFILED;
+      total[key] = (total[key] ?? 0) + 1;
+      if (isContractOpen(contract)) {
+        waiting.all += 1;
+        waiting[key] = (waiting[key] ?? 0) + 1;
+      }
+    });
+    return { folderCounts: total, waitingCounts: waiting };
+  }, [contracts]);
+
+  const folderName = (id) => folders.find((folder) => folder.folder_id === id)?.name;
+
+  const panelTitle =
+    activeFolder === ALL_FOLDERS
+      ? t("Your contracts")
+      : activeFolder === UNFILED
+        ? t("Unfiled")
+        : folderName(activeFolder);
+
+  const filtersActive =
+    searchQuery.trim() !== "" ||
+    signerFilter !== "all" ||
+    methodFilter !== "all" ||
+    activeFilter !== "all";
+
+  const clearFilters = () => {
+    setSearchQuery("");
+    setSignerFilter("all");
+    setMethodFilter("all");
+    setActiveFilter("all");
+  };
 
   // --------------------------------------------------
   // Expand contract details
@@ -684,11 +1174,42 @@ const handleConfirmContract = async (contract) => {
   // Render
   // --------------------------------------------------
 
-  if (!user) return null;
+  if (!user && !isGuest) return null;
+
+  // Guest progress summary (one contract).
+  const guestContract = isGuest ? contracts[0] : null;
+  const guestSigners = guestContract ? getOrderedSigners(guestContract) : [];
+  const guestSigned = guestSigners.filter((signer) =>
+    ["completed", "signed"].includes(normalizeStatus(signer.status))
+  ).length;
+  const guestDone = ["completed", "signed"].includes(
+    normalizeStatus(guestContract?.status)
+  );
+  const guestProgress = guestDone
+    ? 100
+    : guestSigners.length
+      ? Math.round((guestSigned / guestSigners.length) * 100)
+      : 0;
 
   return (
-    <div className="dashboard">
+    <div className={`dashboard ${isGuest ? "dashboard--guest" : ""}`}>
 
+      {isGuest ? (
+        <header className="dashboard-header">
+          <div>
+            <h1>{guestContract?.title || t("Your contract")}</h1>
+            {guestContract && (
+              <p className="dashboard-guest-subtitle">
+                {t("Sent {date}", { date: formatDate(guestContract.created_at) })} ·{" "}
+                <span className={`status-badge ${getStatusClass(guestContract.status)}`}>
+                  {formatStatus(guestContract.status)}
+                </span>
+              </p>
+            )}
+          </div>
+        </header>
+      ) : (
+      <>
       {/* Top Bar */}
       <div className="dashboard-top-bar">
         <button
@@ -696,14 +1217,14 @@ const handleConfirmContract = async (contract) => {
           onClick={onCancel}
           type="button"
         >
-          <FaTimes /> Cancel
+          <FaTimes /> {t("Close")}
         </button>
       </div>
 
       {/* Compact Header */}
       <header className="dashboard-header">
         <div>
-          <h1>Dashboard</h1>
+          <h1>{t("Dashboard")}</h1>
         </div>
 
         <div className="dashboard-user">
@@ -725,7 +1246,7 @@ const handleConfirmContract = async (contract) => {
           </div>
 
           <div>
-            <p>Total contracts</p>
+            <p>{t("Total contracts")}</p>
             <h3>{loading ? "—" : stats.total}</h3>
           </div>
         </div>
@@ -736,7 +1257,7 @@ const handleConfirmContract = async (contract) => {
           </div>
 
           <div>
-            <p>Awaiting signatures</p>
+            <p>{t("Awaiting signatures")}</p>
             <h3>{loading ? "—" : stats.pending}</h3>
           </div>
         </div>
@@ -747,22 +1268,80 @@ const handleConfirmContract = async (contract) => {
           </div>
 
           <div>
-            <p>Completed contracts</p>
+            <p>{t("Completed contracts")}</p>
             <h3>{loading ? "—" : stats.completed}</h3>
           </div>
         </div>
 
       </section>
+      </>
+      )}
+
+      {/* Guest: how far the signing process is */}
+      {isGuest && guestContract && (
+        <section className="dashboard-panel guest-progress">
+          <div className="guest-progress__top">
+            <strong>{t("Signing progress")}</strong>
+            <span>
+              {guestDone
+                ? t("All signatures collected")
+                : guestSigners.length
+                  ? t("{signed} of {total} signed", { signed: guestSigned, total: guestSigners.length })
+                  : formatStatus(guestContract.status)}
+            </span>
+          </div>
+          <div className="guest-progress__bar">
+            <div style={{ width: `${guestProgress}%` }} />
+          </div>
+          {guestSigners.length > 0 && (
+            <ol className="guest-progress__steps">
+              {guestSigners.map((signer) => {
+                const status = normalizeStatus(signer.status);
+                const done = ["completed", "signed"].includes(status);
+                return (
+                  <li key={signer.signer_id} className={done ? "done" : ""}>
+                    <span className="guest-progress__dot">{done ? "✓" : signer.position}</span>
+                    <span>
+                      <strong>{signer.name}</strong>
+                      <small>{formatStatus(signer.status)}</small>
+                    </span>
+                  </li>
+                );
+              })}
+            </ol>
+          )}
+          <p className="guest-progress__note">{t("This page refreshes automatically.")}</p>
+        </section>
+      )}
 
       {/* Main Content */}
-      <div className="dashboard-content">
+      <div className={`dashboard-content ${isGuest ? "" : "dashboard-content--with-folders"}`}>
+        {!isGuest && (
+          <FolderSidebar
+            folders={folders}
+            counts={folderCounts}
+            waitingCounts={waitingCounts}
+            selected={activeFolder}
+            onSelect={setSelectedFolder}
+            onCreate={createFolder}
+            onRename={renameFolder}
+            onDelete={deleteFolder}
+            onDropContract={moveContract}
+          />
+        )}
+
         <section className="dashboard-panel contracts-panel">
 
           {/* Panel Header */}
+          {!isGuest && (
           <div className="panel-header">
             <div>
-              <h2>Your contracts</h2>
-              <p>View and manage your signing activity.</p>
+              <h2>{panelTitle}</h2>
+              <p>
+                {activeFolder === ALL_FOLDERS
+                  ? t("Find a contract and see at a glance who has signed.")
+                  : t("{n} contracts in this folder", { n: folderCounts[activeFolder === UNFILED ? "unfiled" : activeFolder] ?? 0 })}
+              </p>
             </div>
 
             {/* Filters */}
@@ -775,7 +1354,7 @@ const handleConfirmContract = async (contract) => {
                 onClick={() => setActiveFilter("all")}
                 type="button"
               >
-                <FaFilter /> All
+                <FaFilter /> {t("All")}
               </button>
 
               <button
@@ -785,7 +1364,7 @@ const handleConfirmContract = async (contract) => {
                 onClick={() => setActiveFilter("pending")}
                 type="button"
               >
-                <FaClock /> Pending
+                <FaClock /> {t("Pending")}
               </button>
 
               <button
@@ -795,11 +1374,98 @@ const handleConfirmContract = async (contract) => {
                 onClick={() => setActiveFilter("completed")}
                 type="button"
               >
-                <FaCheckCircle /> Completed
+                <FaCheckCircle /> {t("Completed")}
+              </button>
+
+              <button
+                className={`filter-btn ${
+                  activeFilter === "action" ? "active" : ""
+                }`}
+                onClick={() => setActiveFilter("action")}
+                type="button"
+              >
+                <FaExclamationCircle /> {t("Needs action")}
+              </button>
+
+              <button
+                className={`filter-btn ${
+                  activeFilter === "failed" ? "active" : ""
+                }`}
+                onClick={() => setActiveFilter("failed")}
+                type="button"
+              >
+                <FaTimes /> {t("Failed / declined")}
               </button>
 
             </div>
           </div>
+          )}
+
+          {/* Search & filters */}
+          {!isGuest && (
+            <div className="contract-search-bar">
+              <label className="contract-search">
+                <FaSearch />
+                <input
+                  type="search"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder={t("Search by title, contract #, signer name or email…")}
+                  aria-label={t("Search contracts")}
+                />
+              </label>
+
+              <select
+                className="contract-filter-select"
+                value={signerFilter}
+                onChange={(e) => setSignerFilter(e.target.value)}
+                aria-label={t("Filter by signer")}
+              >
+                <option value="all">{t("All signers")}</option>
+                {signerOptions.map((signer) => (
+                  <option key={signer.mail} value={signer.mail}>
+                    {signer.name} ({signer.mail})
+                  </option>
+                ))}
+              </select>
+
+              <select
+                className="contract-filter-select"
+                value={methodFilter}
+                onChange={(e) => setMethodFilter(e.target.value)}
+                aria-label={t("Filter by signing method")}
+              >
+                <option value="all">{t("All methods")}</option>
+                {methodOptions.map((method) => (
+                  <option key={method} value={method}>
+                    {formatStatus(method)}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                className="contract-filter-select"
+                value={sortOrder}
+                onChange={(e) => setSortOrder(e.target.value)}
+                aria-label={t("Sort contracts")}
+              >
+                <option value="newest">{t("Newest first")}</option>
+                <option value="oldest">{t("Oldest first")}</option>
+                <option value="title">{t("Title A–Z")}</option>
+                <option value="status">{t("Status")}</option>
+              </select>
+
+              <span className="contract-search-count">
+                {loading ? "" : t("{shown} of {total}", { shown: filteredContracts.length, total: contracts.length })}
+              </span>
+
+              {filtersActive && (
+                <button type="button" className="contract-search-clear" onClick={clearFilters}>
+                  {t("Clear filters")}
+                </button>
+              )}
+            </div>
+          )}
 
           {/* Contract List */}
           <div className="contracts-list">
@@ -812,13 +1478,26 @@ const handleConfirmContract = async (contract) => {
 
             {loading && (
               <div className="empty-state">
-                Loading contracts...
+                {t("Loading contracts...")}
+              </div>
+            )}
+
+            {!loading && matchesElsewhere > 0 && (
+              <div className="folder-search-elsewhere">
+                {t("{n} more matching contracts in other folders.", { n: matchesElsewhere })}{" "}
+                <button type="button" onClick={() => setSelectedFolder(ALL_FOLDERS)}>
+                  {t("Search all folders")}
+                </button>
               </div>
             )}
 
             {!loading && filteredContracts.length === 0 && (
               <div className="empty-state">
-                No contracts found.
+                {filtersActive && contracts.length > 0
+                  ? t("No contracts match your search or filters.")
+                  : activeFolder !== ALL_FOLDERS && contracts.length > 0
+                    ? t("This folder is empty. Drag contracts here, or use “Move to folder” on a contract.")
+                    : t("No contracts found.")}
               </div>
             )}
 
@@ -845,8 +1524,15 @@ const handleConfirmContract = async (contract) => {
                     key={contract.contract_id}
                   >
 
-                    {/* Contract Header */}
-                    <div className="contract-item-header">
+                    {/* Contract Header (drag onto a folder in the sidebar to move) */}
+                    <div
+                      className="contract-item-header"
+                      draggable={!isGuest}
+                      onDragStart={(event) => {
+                        event.dataTransfer.setData(CONTRACT_DRAG_TYPE, String(contract.contract_id));
+                        event.dataTransfer.effectAllowed = "move";
+                      }}
+                    >
 
                       <div className="contract-main-info">
                         <div className="contract-file-icon">
@@ -855,16 +1541,21 @@ const handleConfirmContract = async (contract) => {
 
                         <div>
                           <strong>
-                            {contract.title || "Untitled contract"}
+                            {contract.title || t("Untitled contract")}
                           </strong>
 
                           <span className="contract-meta">
-                            Contract #{contract.contract_id}
+                            {t("Contract #{id}", { id: contract.contract_id })}
                             {" · "}
                             {formatDate(contract.created_at)}
                             {" · "}
-                            Signing Method:{" "}
+                            {t("Signing method")}:{" "}
                             {formatStatus(contract.sign_method)}
+                            {!isGuest && activeFolder === ALL_FOLDERS && folderName(contract.folder_id) && (
+                              <span className="contract-folder-pill">
+                                {folderName(contract.folder_id)}
+                              </span>
+                            )}
                           </span>
                         </div>
                       </div>
@@ -888,47 +1579,34 @@ const handleConfirmContract = async (contract) => {
                               confirmationLoading === contract.contract_id
                             }
                             onClick={() => handleConfirmContract(contract)}
-                            title="Approve the LLM's request to continue signing"
+                            title={t("Approve the LLM's request to continue signing")}
                           >
                             {confirmationLoading === contract.contract_id
-                              ? "Confirming..."
-                              : "Confirm & proceed"}
+                              ? t("Confirming...")
+                              : t("Confirm & proceed")}
                           </button>
                         )}
 
-                        {/* No individual signing history */}
-                        {!usesSignerHistory &&
-                          normalizeStatus(contract.status) === "completed" && (
-                            <>
-                              <button
-                                className="btn-icon-text"
-                                onClick={() =>
-                                  handleViewPdf(contract)
-                                }
-                                disabled={contractLoading}
-                                title="View the current contract PDF"
-                                type="button"
-                              >
-                                <FaEye />
-                                View PDF
-                              </button>
+                        {/* Final PDFs: available once someone has signed */}
+                        {hasSignedPdf(contract, usesSignerHistory) &&
+                          renderPdfMenu({
+                            menuKey: `contract-${contract.contract_id}`,
+                            label: t("Signed PDF"),
+                            loading: contractLoading,
+                            targetFor: contractPdfTarget(contract),
+                            scope: "contract",
+                          })}
 
-                              <button
-                                className="btn-icon-text"
-                                onClick={() =>
-                                  handleDownloadPdf(contract)
-                                }
-                                disabled={contractLoading}
-                                title="Download the current contract PDF"
-                                type="button"
-                              >
-                                <FaDownload />
-                                {contractLoading
-                                  ? "Loading..."
-                                  : "Download"}
-                              </button>
-                            </>
-                          )}
+                        {!isGuest && (
+                          <MoveToFolderMenu
+                            contract={contract}
+                            folders={folders}
+                            open={folderMenu === contract.contract_id}
+                            onOpenChange={(open) => setFolderMenu(open ? contract.contract_id : null)}
+                            onMove={moveContract}
+                            onCreate={createFolder}
+                          />
+                        )}
 
                         {/* Individual signing history */}
                         {usesSignerHistory && (
@@ -943,8 +1621,8 @@ const handleConfirmContract = async (contract) => {
                             <FaEye />
 
                             {expanded
-                              ? "Hide History"
-                              : "Signing History"}
+                              ? t("Hide history")
+                              : t("Signing history")}
 
                             {expanded ? (
                               <FaChevronUp />
@@ -957,255 +1635,241 @@ const handleConfirmContract = async (contract) => {
                       </div>
                     </div>
 
+                    {/* Who has signed, at a glance */}
+                    {!isGuest && (
+                      <SignerSummary
+                        contract={contract}
+                        onOpenHistory={
+                          usesSignerHistory && !expanded
+                            ? () => setExpandedContract(contract.contract_id)
+                            : null
+                        }
+                      />
+                    )}
+
                     {/* Expanded Signing History */}
                     {expanded && usesSignerHistory && (
                       <div className="contract-details">
-
                         <div className="contract-signing-history">
 
                           <div className="signing-history-intro">
-                            <strong>Signing history</strong>
+                            <h3>{t("Signing history")}</h3>
 
                             <p>
-                              Each entry represents the exact PDF
-                              version associated with that signer's
-                              signing step. View or download retrieves
-                              that specific version, not necessarily
-                              the latest contract.
+                              {t("Every signer first signs the PDF by email, then confirms with MitID. Times are shown in your local time zone.")}
                             </p>
 
-                            {contract.signSamePdf === true && (
-                              <p>
-                                The same PDF is passed between signers.
-                                You can request an AI review to identify
-                                significant changes between signing
-                                versions.
-                              </p>
-                            )}
+                            <div className="signing-history-facts">
+                              <span>
+                                {t("{signed} of {total} signed", {
+                                  signed: orderedSigners.filter((signer) => normalizeStatus(signer.status) === "completed").length,
+                                  total: orderedSigners.length,
+                                })}
+                              </span>
+                              <span>{t("Sent {date}", { date: formatDateTime(contract.created_at) || "—" })}</span>
+                              <span>
+                                {contract.orderingMatters
+                                  ? t("Signers sign in order")
+                                  : t("Signers sign in parallel")}
+                              </span>
+                              {contract.signSamePdf === true && (
+                                <span>{t("Same PDF passed between signers")}</span>
+                              )}
+                              {contract.sanityCheck === true && <span>{t("Sanity check on")}</span>}
+                              {contract.llmCheck === true && <span>{t("LLM check on")}</span>}
+                              {contract.remindersEnabled === true && (
+                                <span>
+                                  {contract.reminderIntervalDays === 1
+                                    ? t("Reminders every day")
+                                    : t("Reminders every {n} days", { n: contract.reminderIntervalDays })}
+                                </span>
+                              )}
+                            </div>
                           </div>
 
                           {orderedSigners.length > 0 ? (
-                            <div className="signing-timeline">
-
+                            <ol className="signing-timeline">
                               {orderedSigners.map((signer, index) => {
+                                const status = normalizeStatus(signer.status);
+                                const steps = getSignerSteps(signer);
                                 const signerLoading =
                                   pdfLoading ===
                                   `signer-${contract.contract_id}-${signer.signer_id}`;
-
-                                const previousSigner =
-                                  index > 0
-                                    ? orderedSigners[index - 1]
-                                    : null;
-
-                                const canReviewChanges =
-                                  contract.waitForPdfApproval === true &&
-                                  contract.signSamePdf === true &&
-                                  previousSigner?.version_id &&
-                                  signer.version_id;
-
-                                const reviewKey =
-                                  `${contract.contract_id}-${signer.signer_id}`;
-
-                                const reviewLoadingThis =
-                                  reviewLoading === reviewKey;
-
-                                const review =
-                                  changeReviews[reviewKey];
-
-                                const reviewError =
-                                  reviewErrors[reviewKey];
+                                const mailState = resendState[`${signer.signer_id}-mail`];
+                                const eidState = resendState[`${signer.signer_id}-eid`];
+                                const declined = status === "declined";
 
                                 return (
-                                  <div
-                                    className="signing-timeline-item"
-                                    key={
-                                      signer.signer_id ??
-                                      `${contract.contract_id}-signer-${index}`
-                                    }
+                                  <li
+                                    className={`history-card history-card--${getStatusClass(signer.status)}`}
+                                    key={signer.signer_id ?? `${contract.contract_id}-signer-${index}`}
                                   >
-
-                                    {/* Signer information */}
-                                    <div className="signer-history-info">
-
-                                      <p>
-                                        <strong>
-                                          Signer {index + 1}:
-                                        </strong>{" "}
-                                        {signer.name || "Unknown signer"}
-                                      </p>
-
-                                      <p>
-                                        <strong>Email:</strong>{" "}
-                                        {signer.mail ||
-                                          signer.email ||
-                                          "No email"}
-                                      </p>
-
-                                        <p>
-                                          <strong>Status:</strong>{" "}
-                                          {formatStatus(signer.status)}
-                                        </p>
-
-                                        {contract.waitForConfirmation === true && (
-                                          <div className="signer-llm-status">
-                                            <strong>Why the LLM halted:</strong>
-
-                                            <p>
-                                              {signer.llm_status || "No explanation provided."}
-                                            </p>
-                                          </div>
-                                        )}
-                                        
-                                        {(signer.signed_at ||
-                                        signer.completed_at) && (
-                                        <p>
-                                          <strong>Signed:</strong>{" "}
-                                          {formatDateTime(
-                                            signer.signed_at ||
-                                            signer.completed_at
+                                    {/* Who + status */}
+                                    <div className="history-card__header">
+                                      <span className="history-card__number">{index + 1}</span>
+                                      <div className="history-card__who">
+                                        <strong className="history-card__name">
+                                          {signer.name || t("Unknown signer")}
+                                        </strong>
+                                        <span className="history-card__mail">
+                                          {signer.mail || signer.email || t("No email")}
+                                        </span>
+                                        <span className="history-card__status">
+                                          <span className={`status-badge ${getStatusClass(signer.status)}`}>
+                                            {formatStatus(signer.status)}
+                                          </span>
+                                          {status === "completed" && signer.signed_at && (
+                                            <span className="history-card__signed-at">
+                                              {formatDateTime(signer.signed_at)}
+                                            </span>
                                           )}
-                                        </p>
-                                      )}
-
-                                      <p className="signer-version-description">
-                                        <strong>Signed document:</strong>{" "}
-                                        {signer.version_id
-                                          ? `Version ${index + 1} (Signits ID: ${signer.version_id})`
-                                          : "PDF version unavailable"}
-                                      </p>
-
+                                          {declined && signer.declined_at && (
+                                            <span className="history-card__signed-at history-card__signed-at--declined">
+                                              {formatDateTime(signer.declined_at)}
+                                            </span>
+                                          )}
+                                        </span>
+                                      </div>
                                     </div>
 
-                                    {/* PDF actions */}
+                                    {/* Steps with timestamps */}
+                                    <ol className="signer-steps">
+                                      {steps.map((step) => (
+                                        <li key={step.key} className={`signer-step signer-step--${step.state}`}>
+                                          <span className="signer-step__dot">
+                                            {step.state === "done" ? "✓" : step.state === "failed" ? "✕" : ""}
+                                          </span>
+                                          <span className="signer-step__label">
+                                            {step.label}
+                                            {step.count > 1 && (
+                                              <em> ({step.count}×)</em>
+                                            )}
+                                          </span>
+                                          <span className="signer-step__time">{step.timeText}</span>
+                                        </li>
+                                      ))}
+                                    </ol>
+
+                                    {(signer.next_reminder_at || signer.reminder_count > 0) && (
+                                      <p className="history-card__note">
+                                        {signer.next_reminder_at
+                                          ? t("Next automatic reminder {date} ({sent} of {max} sent).", {
+                                              date: formatDateTime(signer.next_reminder_at),
+                                              sent: signer.reminder_count,
+                                              max: signer.max_reminders,
+                                            })
+                                          : t("{sent} automatic reminders sent for this step.", {
+                                              sent: signer.reminder_count,
+                                            })}
+                                      </p>
+                                    )}
+
+                                    {signer.rejected_replies > 0 && (
+                                      <p className="history-card__note">
+                                        {signer.rejected_replies === 1
+                                          ? t("1 earlier email reply was not used (failed sanity check or replaced after a resend).")
+                                          : t("{n} earlier email replies were not used (failed sanity check or replaced after a resend).", { n: signer.rejected_replies })}
+                                      </p>
+                                    )}
+
+                                    {/* LLM signing check stopped at this signer */}
+                                    {status === "awaiting_user_confirmation" && (
+                                      <div className="signer-llm-status" role="alert">
+                                        <strong>{t("LLM signing check failed for this signer")}</strong>
+                                        <p>
+                                          {signer.llm_status || t("The LLM did not give an explanation.")}
+                                        </p>
+                                        <small>
+                                          {t("Signing is paused. Use “Confirm & proceed” to continue anyway.")}
+                                        </small>
+                                      </div>
+                                    )}
+
+                                    {status !== "awaiting_user_confirmation" && signer.llm_status && (
+                                      <details className="signer-llm-review">
+                                        <summary>{t("LLM review")}</summary>
+                                        <p>{signer.llm_status}</p>
+                                      </details>
+                                    )}
+
+                                    {/* Actions */}
                                     <div className="signer-history-actions">
-                                      <button
-                                        className="btn-icon-text"
-                                        type="button"
-                                        disabled={
-                                          signerLoading ||
-                                          !signer.version_id
-                                        }
-                                        onClick={() =>
-                                          handleViewSignerPdf(
-                                            contract,
-                                            signer
-                                          )
-                                        }
-                                        title={`View the exact PDF signed by signer ${index + 1}`}
-                                      >
-                                        <FaEye />
-                                        View signed version
-                                      </button>
+                                      {status === "completed" &&
+                                        renderPdfMenu({
+                                          menuKey: `signer-${contract.contract_id}-${signer.signer_id}`,
+                                          label: t("Signed version"),
+                                          loading: signerLoading,
+                                          targetFor: signerPdfTarget(contract, signer),
+                                          scope: "signer",
+                                        })}
 
-                                      <button
-                                        className="btn-icon-text"
-                                        type="button"
-                                        disabled={
-                                          signerLoading ||
-                                          !signer.version_id
-                                        }
-                                        onClick={() =>
-                                          handleDownloadSignerPdf(
-                                            contract,
-                                            signer
-                                          )
-                                        }
-                                        title={`Download the exact PDF signed by signer ${index + 1}`}
-                                      >
-                                        <FaDownload />
-                                        Download signed version
-                                      </button>
-
-                                      {/* AI change review */}
-                                      {canReviewChanges && (
+                                      {signer.can_resend_mail && (
                                         <button
-                                          className="btn-icon-text ai-review-button"
+                                          className="btn-icon-text btn-resend"
                                           type="button"
-                                          disabled={reviewLoadingThis}
-                                          onClick={() =>
-                                            handleReviewChanges(
-                                              contract,
-                                              signer,
-                                              previousSigner
-                                            )
+                                          disabled={mailState === "sending"}
+                                          onClick={() => handleResend(contract, signer, "mail")}
+                                          title={
+                                            declined
+                                              ? t("Start over: mail the PDF again so the signer can sign and reply")
+                                              : t("Mail the PDF to this signer again as a reminder")
                                           }
-                                          title={`Compare version ${index} with version ${index + 1}`}
                                         >
-                                          {reviewLoadingThis
-                                            ? "Reviewing..."
-                                            : "AI change review"}
+                                          <FaEnvelope />
+                                          {mailState === "sending"
+                                            ? t("Sending...")
+                                            : declined
+                                              ? t("Restart with email")
+                                              : t("Resend email")}
                                         </button>
                                       )}
 
+                                      {signer.can_resend_eid && (
+                                        <button
+                                          className="btn-icon-text btn-resend"
+                                          type="button"
+                                          disabled={eidState === "sending"}
+                                          onClick={() => handleResend(contract, signer, "eid")}
+                                          title={
+                                            status === "awaiting_eid_approval"
+                                              ? t("Send the MitID signing link to this signer again")
+                                              : t("Create a new MitID request from the PDF the signer already signed by email")
+                                          }
+                                        >
+                                          <FaRedo />
+                                          {eidState === "sending"
+                                            ? t("Sending...")
+                                            : status === "awaiting_eid_approval"
+                                              ? t("Resend MitID")
+                                              : t("New MitID request")}
+                                        </button>
+                                      )}
+
+                                      {(mailState === "sent" || eidState === "sent") &&
+                                        status === "resending" && (
+                                          <span className="history-card__sent">{t("Request queued")} ✓</span>
+                                        )}
+
+                                      {status !== "completed" &&
+                                        !signer.can_resend_mail &&
+                                        !signer.can_resend_eid &&
+                                        status !== "resending" && (
+                                          <span className="history-card__hint">
+                                            {status === "queued"
+                                              ? t("Waiting for the previous signer")
+                                              : t("No action needed right now")}
+                                          </span>
+                                        )}
                                     </div>
-
-                                    {/* AI review error */}
-                                    {reviewError && (
-                                      <div
-                                        className="ai-review-error"
-                                        role="alert"
-                                      >
-                                        {reviewError}
-                                      </div>
-                                    )}
-
-                                    {/* AI review result */}
-                                    {review && (
-                                      <div className="ai-review-result">
-
-                                        <h4>
-                                          AI review of changes
-                                        </h4>
-
-                                        <p className="ai-review-comparison">
-                                          Comparing version {index} with
-                                          version {index + 1}
-                                        </p>
-
-                                        <div className="ai-review-content">
-                                          {review.summary ||
-                                            review.review ||
-                                            review.message ||
-                                            "No summary was returned."}
-                                        </div>
-
-                                        {Array.isArray(review.changes) &&
-                                          review.changes.length > 0 && (
-                                            <div className="ai-review-changes">
-                                              <strong>
-                                                Significant changes
-                                              </strong>
-
-                                              <ul>
-                                                {review.changes.map(
-                                                  (change, changeIndex) => (
-                                                    <li key={changeIndex}>
-                                                      {typeof change === "string"
-                                                        ? change
-                                                        : change.description ||
-                                                          change.summary ||
-                                                          JSON.stringify(change)}
-                                                    </li>
-                                                  )
-                                                )}
-                                              </ul>
-                                            </div>
-                                          )}
-
-                                      </div>
-                                    )}
-
-                                  </div>
+                                  </li>
                                 );
                               })}
-
-                            </div>
+                            </ol>
                           ) : (
                             <p className="no-signing-history">
-                              No signing history is available for this contract.
+                              {t("No signing history is available for this contract.")}
                             </p>
                           )}
-
                         </div>
                       </div>
                     )}

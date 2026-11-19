@@ -10,7 +10,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 8px 16px;
+  padding: 8px 12px;
   font-family: "Roboto", "Segoe UI", Arial, sans-serif;
   font-size: 14px;
   font-weight: 400;
@@ -29,6 +29,10 @@
 
 .toolbar_button.active {
   background-color: #e8e9e9;
+}
+
+.toolbar_button.toolbar_button--signature {
+  border: 2px solid #444746;
 }
 
 /* Dropdown panel */
@@ -107,15 +111,168 @@
   background-color: #e8eaed;
 }
 
-/* Toolbar layout */
+/* Toolbar layout: always one line (the profile button stays on it) */
 .toolbar_box {
   display: flex;
+  flex-wrap: nowrap;
   align-items: center;
-  gap: 8px;
+  gap: 4px;
+  min-width: 0;
+}
+
+.toolbar_box > * {
+  flex-shrink: 0;
+}
+
+.toolbar_button {
+  white-space: nowrap;
+}
+
+.toolbar_button--icon {
+  gap: 7px;
+}
+
+/* Dropdown opening to the left, for buttons near the right edge */
+.dropdown-menu--right {
+  right: 0;
+  left: auto;
+}
+
+.dropdown-item--active {
+  background-color: #e3ecfd;
+  color: #1d4ed8;
+}
+
+.dropdown-item--active svg {
+  color: #2563eb;
+}
+
+.dropdown-item__check {
+  margin-left: auto;
+}
+
+/* Viewer (EmbedPDF) controls */
+.toolbar_divider {
+  width: 1px;
+  height: 24px;
+  background-color: #e0e2e4;
+}
+
+.toolbar_icon_group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.toolbar_icon_button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  color: #444746;
+  background: transparent;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.toolbar_icon_button:hover {
+  background-color: #f0f1f1;
+}
+
+.toolbar_icon_button.active {
+  background-color: #e3ecfd;
+  color: #2563eb;
 }
 
 .logo {
   width: 60px;
   height: 60px;
   object-fit: contain;
+}
+/* Section heading inside a dropdown (Tools, Zoom & panels) */
+.dropdown-group-label {
+  padding: 8px 12px 4px;
+  color: #94a3b8;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-align: left;
+  text-transform: uppercase;
+}
+
+/* Guide + profile/login, pinned to the right end of the toolbar.
+   (Lives here, not in Profile.css, which only loads with the profile page.) */
+.toolbar_right {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.toolbar_profile .toolbar_button {
+  gap: 8px;
+}
+
+.toolbar_avatar {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: #228be6;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+/* =========================================
+   Overflow: buttons that don't fit go into "More"
+   (see useToolbarOverflow.js)
+========================================= */
+
+.toolbar_box {
+  position: relative;
+}
+
+/* Invisible copies of the collapsible buttons, used to measure their width */
+.toolbar_measure {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  gap: 4px;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+/* "More" holds the active viewer mode: show a small dot */
+.toolbar_button--has-active {
+  position: relative;
+}
+
+.toolbar_button--has-active::after {
+  content: "";
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #2563eb;
+}
+
+/* Measured label copies: text only, no button padding */
+.toolbar_measure .toolbar_measure_label {
+  padding: 0;
+}
+
+/* Too narrow even for the fixed buttons: icon-only (tooltips keep the names) */
+.toolbar_box--compact .toolbar_label {
+  display: none;
 }

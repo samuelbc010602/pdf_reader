@@ -2,8 +2,10 @@
 import { useState } from "react";
 import { apiFetch } from "../../api";
 import "./Login.css";
+import { useI18n } from "@/i18n";
 
 export default function Login({ onLogin, onCancel }) {
+  const { t, language } = useI18n();
   const [mode, setMode] = useState("login");
 
   const [mail, setMail] = useState("");
@@ -12,6 +14,7 @@ export default function Login({ onLogin, onCancel }) {
   const [confirmPassword, setConfirmPassword] = useState("");
 
   const [showPassword, setShowPassword] = useState(false);
+  const [remember, setRemember] = useState(true);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
@@ -30,7 +33,7 @@ export default function Login({ onLogin, onCancel }) {
     setError("");
 
     if (isRegister && password !== confirmPassword) {
-      setError("Passwords do not match.");
+      setError(t("Passwords do not match."));
       return;
     }
 
@@ -44,6 +47,8 @@ export default function Login({ onLogin, onCancel }) {
             mail: mail.trim().toLowerCase(),
             name: name.trim(),
             password,
+            // New accounts start in the language the site is shown in.
+            language,
           }),
         });
       }
@@ -54,13 +59,12 @@ export default function Login({ onLogin, onCancel }) {
         body: JSON.stringify({
           mail: mail.trim().toLowerCase(),
           password,
+          remember,
         }),
       });
 
       // Retrieve the authenticated user.
       const user = await apiFetch("/api/me");
-
-      console.log("Found user:", user.id, user.name, user.mail);
 
       setPassword("");
       setConfirmPassword("");
@@ -68,7 +72,7 @@ export default function Login({ onLogin, onCancel }) {
       onLogin(user);
 
     } catch (err) {
-      setError(err.message || "Something went wrong. Please try again.");
+      setError(t(err.message || "Something went wrong. Please try again."));
     } finally {
       setLoading(false);
     }
@@ -86,18 +90,17 @@ export default function Login({ onLogin, onCancel }) {
 
           <div className="auth-hero-content">
             <span className="auth-eyebrow">
-              YOUR WORKSPACE, REIMAGINED
+              {t("YOUR WORKSPACE, REIMAGINED")}
             </span>
 
             <h1>
-              Your documents.
+              {t("Your documents.")}
               <br />
-              <span>Securely.</span>
+              <span>{t("Securely.")}</span>
             </h1>
 
             <p>
-              Edit, organize and manage your PDFs in one place.
-              Your workspace is ready whenever you are.
+              {t("Edit, organize and manage your PDFs in one place. Your workspace is ready whenever you are.")}
             </p>
 
             <div className="auth-document-art" aria-hidden="true">
@@ -115,7 +118,7 @@ export default function Login({ onLogin, onCancel }) {
 
           <div className="auth-hero-footer">
             <span className="auth-status-dot" />
-            Your workspace, always within reach
+            {t("Your workspace, always within reach")}
           </div>
         </aside>
 
@@ -125,7 +128,7 @@ export default function Login({ onLogin, onCancel }) {
             type="button"
             className="auth-cancel"
             onClick={onCancel}
-            aria-label="Close login"
+            aria-label={t("Close login")}
           >
             ✕
           </button>
@@ -137,7 +140,7 @@ export default function Login({ onLogin, onCancel }) {
           <div
             className="auth-tabs"
             role="tablist"
-            aria-label="Authentication"
+            aria-label={t("Authentication")}
           >
             <button
               type="button"
@@ -146,7 +149,7 @@ export default function Login({ onLogin, onCancel }) {
               className={`auth-tab ${!isRegister ? "selected" : ""}`}
               onClick={() => changeMode("login")}
             >
-              Log in
+              {t("Log in")}
             </button>
 
             <button
@@ -156,7 +159,7 @@ export default function Login({ onLogin, onCancel }) {
               className={`auth-tab ${isRegister ? "selected" : ""}`}
               onClick={() => changeMode("register")}
             >
-              Create account
+              {t("Create account")}
             </button>
           </div>
 
@@ -166,13 +169,13 @@ export default function Login({ onLogin, onCancel }) {
             </span>
 
             <h2>
-              {isRegister ? "Create your account" : "Welcome back"}
+              {isRegister ? t("Create your account") : t("Welcome back")}
             </h2>
 
             <p>
               {isRegister
-                ? "Get started with your personal PDF workspace."
-                : "Log in to access your documents and pick up where you left off."}
+                ? t("Get started with your personal PDF workspace.")
+                : t("Log in to access your documents and pick up where you left off.")}
             </p>
           </div>
 
@@ -180,7 +183,7 @@ export default function Login({ onLogin, onCancel }) {
 
             {/* Mail address */}
             <div className="auth-field">
-              <label htmlFor="auth-mail">Mail address</label>
+              <label htmlFor="auth-mail">{t("Email address")}</label>
 
               <div className="auth-input-wrap">
                 <span className="auth-input-icon" aria-hidden="true">
@@ -203,14 +206,14 @@ export default function Login({ onLogin, onCancel }) {
             {/* Name: registration only */}
             {isRegister && (
               <div className="auth-field">
-                <label htmlFor="auth-name">Name</label>
+                <label htmlFor="auth-name">{t("Name")}</label>
 
                 <div className="auth-input-wrap">
                   <input
                     id="auth-name"
                     type="text"
                     autoComplete="name"
-                    placeholder="Your name"
+                    placeholder={t("Your name")}
                     value={name}
                     onChange={(e) => setName(e.target.value)}
                     maxLength={254}
@@ -222,7 +225,7 @@ export default function Login({ onLogin, onCancel }) {
 
             {/* Password */}
             <div className="auth-field">
-              <label htmlFor="auth-password">Password</label>
+              <label htmlFor="auth-password">{t("Password")}</label>
 
               <div className="auth-input-wrap">
                 <span className="auth-input-icon" aria-hidden="true">
@@ -237,8 +240,8 @@ export default function Login({ onLogin, onCancel }) {
                   }
                   placeholder={
                     isRegister
-                      ? "At least 12 characters"
-                      : "Enter your password"
+                      ? t("At least {n} characters", { n: 12 })
+                      : t("Enter your password")
                   }
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
@@ -253,16 +256,16 @@ export default function Login({ onLogin, onCancel }) {
                     setShowPassword((previous) => !previous)
                   }
                   aria-label={
-                    showPassword ? "Hide password" : "Show password"
+                    showPassword ? t("Hide password") : t("Show password")
                   }
                 >
-                  {showPassword ? "Hide" : "Show"}
+                  {showPassword ? t("Hide") : t("Show")}
                 </button>
               </div>
 
               {isRegister && (
                 <span className="auth-hint">
-                  Use a long, unique password that you don't use elsewhere.
+                  {t("Use a long, unique password that you don't use elsewhere.")}
                 </span>
               )}
             </div>
@@ -271,7 +274,7 @@ export default function Login({ onLogin, onCancel }) {
             {isRegister && (
               <div className="auth-field">
                 <label htmlFor="auth-confirm-password">
-                  Confirm password
+                  {t("Confirm password")}
                 </label>
 
                 <div className="auth-input-wrap">
@@ -283,7 +286,7 @@ export default function Login({ onLogin, onCancel }) {
                     id="auth-confirm-password"
                     type={showPassword ? "text" : "password"}
                     autoComplete="new-password"
-                    placeholder="Enter your password again"
+                    placeholder={t("Enter your password again")}
                     value={confirmPassword}
                     onChange={(e) =>
                       setConfirmPassword(e.target.value)
@@ -294,6 +297,19 @@ export default function Login({ onLogin, onCancel }) {
                 </div>
               </div>
             )}
+
+            {/* Stay logged in across visits */}
+            <label className="auth-remember">
+              <input
+                type="checkbox"
+                checked={remember}
+                onChange={(e) => setRemember(e.target.checked)}
+              />
+              <span>
+                {t("Remember me")}
+                <small>{t("Stay logged in on this device for 30 days")}</small>
+              </span>
+            </label>
 
             {/* Error message */}
             {error && (
@@ -312,11 +328,11 @@ export default function Login({ onLogin, onCancel }) {
               <span>
                 {loading
                   ? isRegister
-                    ? "Creating account..."
-                    : "Logging in..."
+                    ? t("Creating account...")
+                    : t("Logging in...")
                   : isRegister
-                    ? "Create account"
-                    : "Log in"}
+                    ? t("Create account")
+                    : t("Log in")}
               </span>
 
               {!loading && (
@@ -328,14 +344,14 @@ export default function Login({ onLogin, onCancel }) {
 
           <div className="auth-divider">
             <span />
-            <span>YOUR DOCUMENT WORKSPACE</span>
+            <span>{t("YOUR DOCUMENT WORKSPACE")}</span>
             <span />
           </div>
 
           <p className="auth-switch">
             {isRegister
-              ? "Already have an account?"
-              : "New to PDF Pro?"}
+              ? t("Already have an account?")
+              : t("New to PDF Pro?")}
 
             <button
               type="button"
@@ -343,20 +359,20 @@ export default function Login({ onLogin, onCancel }) {
                 changeMode(isRegister ? "login" : "register")
               }
             >
-              {isRegister ? "Log in" : "Create an account"}
+              {isRegister ? t("Log in") : t("Create an account")}
             </button>
           </p>
 
           <div className="auth-security">
             <span className="auth-security-icon">✓</span>
-            <span>Your privacy matters. Your documents stay yours.</span>
+            <span>{t("Your privacy matters. Your documents stay yours.")}</span>
           </div>
 
         </main>
       </div>
 
       <p className="auth-copyright">
-        PDF Pro <span>·</span> Your documents, your workspace
+        PDF Pro <span>·</span> {t("Your documents, your workspace")}
       </p>
     </div>
   );

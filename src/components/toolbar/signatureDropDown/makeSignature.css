@@ -8,15 +8,14 @@
   inset: 0;
   z-index: 1000;
   background: rgba(15, 23, 42, 0.58);
-  backdrop-filter: blur(4px);
   display: flex;
   justify-content: center;
   align-items: center;
   padding: 20px;
-  animation: signatureFadeIn 0.2s ease;
 }
 
 .signature-modal {
+  position: relative;
   width: min(760px, 100%);
   max-height: 92vh;
   overflow-y: auto;
@@ -26,23 +25,6 @@
   padding: 26px 30px;
   box-sizing: border-box;
   box-shadow: 0 24px 80px rgba(0, 0, 0, 0.22);
-  animation: signatureSlideIn 0.2s ease;
-}
-
-@keyframes signatureFadeIn {
-  from { opacity: 0; }
-  to { opacity: 1; }
-}
-
-@keyframes signatureSlideIn {
-  from {
-    opacity: 0;
-    transform: translateY(10px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
 }
 
 /* ================================
@@ -51,35 +33,29 @@
 
 .signature-header {
   display: flex;
-  flex-direction: column; /* Stack items vertically */
-  justify-content: center; /* Vertically center the content */
-  align-items: center; /* Horizontally center the content */
-  gap: 10px; /* Add spacing between items */
-  margin-bottom: 25px;
-  text-align: center; /* Center-align the text */
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  /* Side padding keeps the centered title clear of the close button */
+  padding: 4px 40px 0;
+  margin-bottom: 24px;
+  text-align: center;
 }
+
 .signature-header h2 {
   margin: 0;
   font-size: 25px;
   font-weight: 700;
   letter-spacing: -0.6px;
   color: #172033;
-  text-align: center; /* Center-align the heading */
 }
+
 .signature-header p {
-  margin: 5px 0 0;
+  margin: 0;
+  max-width: 440px;
   color: #64748b;
   font-size: 13px;
   line-height: 1.5;
-  text-align: center; /* Center-align the paragraph */
-}
-
-.signature-eyebrow {
-  color: #64748b;
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 1.3px;
-  margin-bottom: 7px;
 }
 
 .section-heading p,
@@ -91,6 +67,12 @@
 }
 
 .signature-close {
+  position: absolute;
+  top: 16px;
+  left: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   border: none;
   background: #f1f5f9;
   color: #475569;
@@ -101,8 +83,6 @@
   line-height: 1;
   cursor: pointer;
   transition: background 0.18s, color 0.18s;
-  top: 10px; /* Move it to the top */
-  left: 10px;
 }
 
 .signature-close:hover {
@@ -121,9 +101,11 @@
 .section-heading,
 .signers-heading {
   display: flex;
-  justify-content: space-between;
+  flex-direction: column;
   align-items: center;
+  gap: 8px;
   margin-bottom: 15px;
+  text-align: center;
 }
 
 .section-heading h3,
@@ -293,6 +275,8 @@
   display: flex;
   flex-direction: column;
   gap: 3px;
+  flex: 1;
+  min-width: 0;
 }
 
 .setting-content strong {
@@ -318,6 +302,168 @@
 
 .setting-disabled input {
   cursor: not-allowed;
+}
+
+/* ================================
+   Settings groups
+================================ */
+
+.settings-group + .settings-group {
+  margin-top: 16px;
+}
+
+.settings-group-title,
+.approval-subgroup-title {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+  color: #94a3b8;
+}
+
+.settings-group-title {
+  margin: 0 0 7px 2px;
+}
+
+.setting-badge {
+  display: inline-block;
+  margin-left: 7px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #e8f5ee;
+  color: #1f7a4d;
+  font-size: 10px;
+  font-weight: 600;
+  vertical-align: 1px;
+}
+
+/* PDF approval card: master switch + nested options */
+.approval-card {
+  transition: border-color 0.18s, box-shadow 0.18s;
+}
+
+.approval-card--open {
+  border-color: #c9d8f2;
+  box-shadow: 0 1px 0 rgba(71, 120, 208, 0.04), 0 4px 14px rgba(71, 120, 208, 0.06);
+}
+
+.approval-card--open .approval-toggle {
+  background: #f5f8fe;
+}
+
+/* iOS-style switch built on the checkbox */
+.setting-row input.setting-switch {
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  width: 36px;
+  height: 20px;
+  border-radius: 999px;
+  background: #cfd6e0;
+  transition: background 0.18s;
+}
+
+.setting-row input.setting-switch::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.25);
+  transition: transform 0.18s;
+}
+
+.setting-row input.setting-switch:checked {
+  background: #4778d0;
+}
+
+.setting-row input.setting-switch:checked::after {
+  transform: translateX(16px);
+}
+
+.setting-row input.setting-switch:focus-visible {
+  outline: 2px solid #4778d0;
+  outline-offset: 2px;
+}
+
+/* Nested options, indented under the switch with a guide rail */
+.approval-settings {
+  position: relative;
+  padding: 4px 0 8px 22px;
+  border-top: 1px solid #e3eaf6;
+  animation: approval-reveal 0.18s ease-out;
+}
+
+.approval-settings::before {
+  content: "";
+  position: absolute;
+  top: 12px;
+  bottom: 12px;
+  left: 18px;
+  width: 2px;
+  border-radius: 2px;
+  background: #dbe5f5;
+}
+
+.approval-subgroup {
+  padding-left: 10px;
+}
+
+.approval-subgroup + .approval-subgroup {
+  margin-top: 4px;
+  border-top: 1px dashed #e7ebf1;
+}
+
+.approval-subgroup-title {
+  padding: 10px 13px 0;
+}
+
+.approval-subgroup .setting-row {
+  min-height: 50px;
+  border-radius: 7px;
+  margin-right: 8px;
+}
+
+.approval-subgroup .setting-row + .setting-row {
+  border-top: none;
+}
+
+@keyframes approval-reveal {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .approval-settings {
+    animation: none;
+  }
+}
+
+@media (max-width: 600px) {
+  .approval-settings {
+    padding-left: 10px;
+  }
+
+  .approval-settings::before {
+    left: 8px;
+  }
+
+  .approval-subgroup {
+    padding-left: 4px;
+  }
+
+  .llm-signing-prompt {
+    margin-left: 13px;
+  }
 }
 
 /* ================================
@@ -623,12 +769,10 @@
   .signature-footer button {
     width: 100%;
   }
-  .centered-header {
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    height: 100%; /* Optional: Adjust height as needed */
-    text-align: center;
+
+  .signature-close {
+    top: 12px;
+    left: 12px;
   }
 }
 
@@ -732,8 +876,8 @@
 }
 
 .llm-signing-prompt {
-  margin: 12px 0 8px 30px;
-  padding: 16px;
+  margin: 2px 13px 10px 39px;
+  padding: 14px;
   background: #f8fafc;
   border: 1px solid #e2e8f0;
   border-radius: 8px;
@@ -789,43 +933,56 @@
   margin-top: 6px;
 }
 
-/* Center the content of each setting row */
-.setting-row {
-  display: flex;
-  align-items: center; /* Vertically center all content */
-  gap: 11px;
-  min-height: 57px;
-  padding: 10px 13px;
-  box-sizing: border-box;
+
+
+
+/* Setting row with an extra control on the right (reminder interval) */
+.setting-row--with-control {
+  cursor: default;
+}
+
+.setting-row--with-control .setting-content {
   cursor: pointer;
-  transition: background 0.15s;
 }
 
-/* Center the text inside the setting content */
-.setting-content {
-  display: flex;
-  flex-direction: column;
-  justify-content: center; /* Vertically center the content */
-  gap: 3px;
-  flex: 1; /* Allow the content to take up available space */
-}
-
-/* Center the strong text */
-.setting-content strong {
+.setting-select {
+  flex-shrink: 0;
+  height: 32px;
+  padding: 0 8px;
+  border: 1px solid #dce2ea;
+  border-radius: 7px;
+  background: #fff;
+  color: #1e293b;
   font-size: 12px;
-  font-weight: 600;
-  color: #334155;
-  text-align: center; /* Center the text horizontally */
-  display: block; /* Ensure it behaves as a block element */
-  width: 100%; /* Take up the full width of the container */
 }
 
-/* Small text remains below the strong text */
-.setting-content small {
-  color: #8490a1;
+.setting-select:disabled {
+  opacity: 0.5;
+}
+
+/* Hints under a signer's email (duplicate / typo suggestion) */
+.signer-field-hint {
+  margin-top: 4px;
+  color: #64748b;
   font-size: 11px;
   line-height: 1.4;
-  text-align: center; /* Center the small text as well */
 }
 
+.signer-field-hint--error {
+  color: #c92a2a;
+}
 
+.signer-field-hint button {
+  padding: 0;
+  border: none;
+  background: none;
+  color: #2563eb;
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.signer-field input[aria-invalid="true"] {
+  border-color: #fa5252;
+}

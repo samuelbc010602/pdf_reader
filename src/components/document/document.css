@@ -22,23 +22,102 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(0, 0, 0, 0.45);
+  padding: 16px;
+  background: rgba(15, 23, 42, 0.5);
 }
 
 .overwrite-dialog {
-  width: min(400px, calc(100% - 40px));
-  padding: 24px;
-  border-radius: 8px;
-  background: white;
-  color: #222;
-  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.2);
+  width: min(420px, 100%);
+  box-sizing: border-box;
+  padding: 26px 26px 22px;
+  border-radius: 14px;
+  background: #fff;
+  color: #1e293b;
+  font-family: "Roboto", "Segoe UI", Arial, sans-serif;
+  text-align: center;
+  box-shadow: 0 24px 60px rgba(15, 23, 42, 0.28);
+}
+
+.overwrite-icon {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  margin: 0 auto 14px;
+  border-radius: 50%;
+  background: #fff4e6;
+  color: #e8590c;
+  box-shadow: 0 0 0 6px #fff9f2;
+}
+
+.overwrite-dialog h3 {
+  margin: 0 0 8px;
+  color: #0f172a;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.overwrite-dialog p {
+  margin: 0;
+  color: #64748b;
+  font-size: 14px;
+  line-height: 1.55;
 }
 
 .overwrite-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-  margin-top: 20px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-top: 22px;
+}
+
+.overwrite-button {
+  min-height: 40px;
+  padding: 0 16px;
+  border-radius: 8px;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s, box-shadow 0.15s;
+}
+
+.overwrite-button:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.35);
+}
+
+.overwrite-button--secondary {
+  border: 1px solid #dce2ea;
+  background: #fff;
+  color: #334155;
+}
+
+.overwrite-button--secondary:hover {
+  border-color: #cbd5e1;
+  background: #f1f5f9;
+}
+
+.overwrite-button--danger {
+  border: 1px solid #e03131;
+  background: #e03131;
+  color: #fff;
+}
+
+.overwrite-button--danger:hover {
+  border-color: #c92a2a;
+  background: #c92a2a;
+}
+
+.overwrite-button--danger:focus-visible {
+  box-shadow: 0 0 0 3px rgba(224, 49, 49, 0.35);
+}
+
+@media (max-width: 420px) {
+  /* Stacked on small screens; Cancel stays on top. */
+  .overwrite-actions {
+    grid-template-columns: 1fr;
+  }
 }
 
 .pdf-empty-state {
@@ -135,4 +214,24 @@
   color: #94a3b8;
   font-size: 12px;
   line-height: 1.6;
+}
+/* While the viewer / editor code loads */
+.document-loading {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+}
+
+.document-loading__spinner {
+  width: 28px;
+  height: 28px;
+  border: 3px solid #e2e8f0;
+  border-top-color: #2563eb;
+  border-radius: 50%;
+  animation: document-spin 0.7s linear infinite;
+}
+
+@keyframes document-spin {
+  to { transform: rotate(360deg); }
 }

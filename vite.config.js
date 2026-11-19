@@ -8,9 +8,11 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
 
   resolve: {
-    alias: {
-      "@": path.resolve(__dirname, "./src"),
-    },
+    alias: [
+      { find: "@", replacement: path.resolve(__dirname, "./src") },
+      // pdfme's barcode engine (~2 MB) is loaded on demand; see src/lib/lazyBwip.js.
+      { find: /^bwip-js$/, replacement: path.resolve(__dirname, "./src/lib/lazyBwip.js") },
+    ],
   },
 
   define: {

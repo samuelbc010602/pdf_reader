@@ -1,0 +1,181 @@
+/* "?" button, top right of the toolbar */
+.guide-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  margin-left: auto;
+  margin-right: 8px;
+  color: #444746;
+  background: transparent;
+  border: none;
+  border-radius: 50%;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.guide-button:hover {
+  background-color: #f0f1f1;
+}
+
+.guide-button.active {
+  background-color: #e3ecfd;
+  color: #2563eb;
+}
+
+/* Ring around the element the current step points at */
+.guide-highlight {
+  position: fixed;
+  z-index: 10040;
+  box-sizing: border-box;
+  border: 2px solid #2563eb;
+  border-radius: 8px;
+  pointer-events: none;
+  animation: guide-pulse 1.6s ease-out infinite;
+}
+
+@keyframes guide-pulse {
+  0% { box-shadow: 0 0 0 0 rgba(37, 99, 235, 0.45); }
+  70% { box-shadow: 0 0 0 8px rgba(37, 99, 235, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(37, 99, 235, 0); }
+}
+
+/* Popup */
+.guide-popup {
+  position: fixed;
+  z-index: 10050;
+  box-sizing: border-box;
+  width: 280px;
+  padding: 12px 14px 10px;
+  font-family: "Roboto", "Segoe UI", Arial, sans-serif;
+  text-align: left;
+  color: #f4f5f6;
+  background: #2b2d31;
+  border-radius: 10px;
+  box-shadow:
+    0 6px 16px rgba(0, 0, 0, 0.18),
+    0 2px 4px rgba(0, 0, 0, 0.12);
+  animation: guide-in 0.16s ease-out;
+}
+
+@keyframes guide-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
+}
+
+/* Arrow pointing at the target */
+.guide-popup::before {
+  content: "";
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  background: inherit;
+  transform: rotate(45deg);
+}
+
+.guide-popup--bottom::before {
+  top: -6px;
+  left: calc(var(--guide-arrow) - 6px);
+}
+
+.guide-popup--top::before {
+  bottom: -6px;
+  left: calc(var(--guide-arrow) - 6px);
+}
+
+.guide-popup--right::before {
+  left: -6px;
+  top: calc(var(--guide-arrow) - 6px);
+}
+
+.guide-popup--left::before {
+  right: -6px;
+  top: calc(var(--guide-arrow) - 6px);
+}
+
+.guide-popup--inside::before {
+  display: none;
+}
+
+.guide-popup__header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.guide-popup__title {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.guide-popup__close {
+  display: inline-flex;
+  flex-shrink: 0;
+  margin: -4px -6px 0 0;
+  padding: 4px;
+  color: #b5b8bd;
+  background: transparent;
+  border: none;
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+.guide-popup__close:hover {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.guide-popup__text {
+  margin: 6px 0 10px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: #d9dbde;
+}
+
+.guide-popup__footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.guide-popup__count {
+  font-size: 12px;
+  color: #9a9ea5;
+  font-variant-numeric: tabular-nums;
+}
+
+.guide-popup__actions {
+  display: flex;
+  gap: 6px;
+}
+
+.guide-popup__secondary,
+.guide-popup__primary {
+  padding: 5px 11px;
+  font-family: inherit;
+  font-size: 13px;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.guide-popup__secondary {
+  color: #d9dbde;
+  background: transparent;
+}
+
+.guide-popup__secondary:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.guide-popup__primary {
+  color: #fff;
+  background: #2563eb;
+}
+
+.guide-popup__primary:hover {
+  background: #1d4ed8;
+}

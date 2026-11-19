@@ -364,6 +364,33 @@
   color: #2b8a3e;
 }
 
+.status-badge.declined,
+.status-badge.failed,
+.status-badge.cancelled {
+  background: #fff1f2;
+  color: #c92a2a;
+}
+
+.status-badge.awaiting-email,
+.status-badge.awaiting-eid-approval,
+.status-badge.submitting-eid,
+.status-badge.sending-mail,
+.status-badge.in-progress,
+.status-badge.resending {
+  background: #e7f5ff;
+  color: #1864ab;
+}
+
+.status-badge.awaiting-user-confirmation {
+  background: #fff4e6;
+  color: #d9480f;
+}
+
+.status-badge.queued {
+  background: #f1f3f5;
+  color: #495057;
+}
+
 .contract-details {
   margin-top: 12px;
   padding-top: 12px;
@@ -398,57 +425,6 @@
 
 .dashboard-header h1 {
   margin: 0;
-}
-
-/* =========================================
-   Signing History
-========================================= */
-
-.signing-history-intro {
-  padding: 16px 18px;
-  background: #f8fafc;
-  border-bottom: 1px solid #e5e7eb;
-}
-
-.signing-history-intro strong {
-  font-size: 14px;
-  color: #1e293b;
-}
-
-.signing-history-intro p {
-  margin: 6px 0 0;
-  color: #64748b;
-  font-size: 13px;
-  line-height: 1.5;
-}
-
-.signing-timeline-item {
-  display: grid;
-  grid-template-columns: minmax(200px, 1fr) auto;
-  align-items: center;
-  gap: 20px;
-  padding: 18px;
-  border-bottom: 1px solid #e5e7eb;
-}
-
-.signer-history-info p {
-  margin: 5px 0;
-  font-size: 13px;
-  color: #475569;
-  line-height: 1.5;
-}
-
-.signer-version-description {
-  margin-top: 10px !important;
-  color: #334155 !important;
-}
-
-.signer-history-actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  align-items: center;
-  gap: 8px;
 }
 
 /* =========================================
@@ -540,51 +516,6 @@
   font-size: 13px;
 }
 
-.no-signing-history {
-  padding: 18px;
-  color: #64748b;
-  font-size: 13px;
-}
-
-/* =========================================
-   Responsive Layout
-========================================= */
-
-@media (max-width: 850px) {
-  .signing-timeline-item {
-    grid-template-columns: 1fr;
-    gap: 14px;
-  }
-
-  .signer-history-actions {
-    justify-content: flex-start;
-  }
-}
-
-@media (max-width: 600px) {
-  .dashboard-header {
-    align-items: flex-start;
-  }
-
-  .signer-history-actions {
-    flex-direction: column;
-    align-items: stretch;
-  }
-
-  .signer-history-actions button {
-    width: 100%;
-    justify-content: center;
-  }
-}
-
-.signer-history-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-
-
 .signer-llm-status {
   margin-top: 12px;
   padding: 12px 14px;
@@ -605,4 +536,1244 @@
   line-height: 1.5;
   font-size: 13px;
   overflow-wrap: anywhere;
+}
+
+/* --------------------------------------------------
+   Guest (single contract via mailed link)
+-------------------------------------------------- */
+
+.dashboard--guest {
+  height: auto;
+  min-height: 0;
+  overflow: visible;
+}
+
+.dashboard-guest-subtitle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 6px 0 0;
+  color: #64748b;
+  font-size: 14px;
+}
+
+.guest-progress {
+  margin-bottom: 20px;
+  padding: 20px 22px;
+  text-align: left;
+}
+
+.guest-progress__top {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 14px;
+}
+
+.guest-progress__top span {
+  color: #475569;
+}
+
+.guest-progress__bar {
+  height: 8px;
+  margin-top: 12px;
+  overflow: hidden;
+  border-radius: 4px;
+  background: #e2e8f0;
+}
+
+.guest-progress__bar div {
+  height: 100%;
+  border-radius: 4px;
+  background: #2563eb;
+  transition: width 0.3s ease;
+}
+
+.guest-progress__steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 22px;
+  margin: 16px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.guest-progress__steps li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.guest-progress__steps li span:last-child {
+  display: flex;
+  flex-direction: column;
+  font-size: 13px;
+}
+
+.guest-progress__steps small {
+  color: #64748b;
+}
+
+.guest-progress__dot {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border: 2px solid #cbd5e1;
+  border-radius: 50%;
+  color: #64748b;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.guest-progress__steps li.done .guest-progress__dot {
+  border-color: #16a34a;
+  background: #16a34a;
+  color: #fff;
+}
+
+.guest-progress__note {
+  margin: 14px 0 0;
+  color: #94a3b8;
+  font-size: 12px;
+}
+
+.contract-actions .btn-icon-text {
+  white-space: nowrap;
+}
+
+
+/* Search & filters */
+.contract-search-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.contract-search {
+  display: flex;
+  flex: 1 1 280px;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 12px;
+  border: 1px solid #dee2e6;
+  border-radius: 8px;
+  background: #fff;
+  color: #868e96;
+}
+
+.contract-search:focus-within {
+  border-color: #228be6;
+  box-shadow: 0 0 0 3px rgba(34, 139, 230, 0.15);
+}
+
+.contract-search input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: #212529;
+  font-size: 14px;
+}
+
+.contract-filter-select {
+  height: 36px;
+  max-width: 240px;
+  padding: 0 10px;
+  border: 1px solid #dee2e6;
+  border-radius: 8px;
+  background: #fff;
+  color: #495057;
+  font-size: 13px;
+}
+
+.contract-search-count {
+  color: #868e96;
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+.contract-search-clear {
+  border: none;
+  background: none;
+  color: #228be6;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.contract-search-clear:hover {
+  text-decoration: underline;
+}
+
+.filter-buttons {
+  flex-wrap: wrap;
+}
+
+/* =========================================
+   PDF menu (document / signature proof / both, each view or download)
+========================================= */
+
+.pdf-menu {
+  position: relative;
+}
+
+.pdf-menu__list {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  width: min(380px, calc(100vw - 32px));
+  padding: 6px;
+  border: 1px solid #e5e7eb;
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.1);
+}
+
+.signer-history-actions .pdf-menu__list {
+  right: 0;
+  left: auto;
+}
+
+.pdf-menu__list--up {
+  top: auto;
+  bottom: calc(100% + 6px);
+}
+
+.pdf-menu__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 10px;
+  border-radius: 7px;
+}
+
+.pdf-menu__row + .pdf-menu__row {
+  border-top: 1px solid #f1f3f5;
+}
+
+.pdf-menu__row:hover {
+  background: #f8fafc;
+}
+
+.pdf-menu__text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  text-align: left;
+  line-height: 1.35;
+}
+
+.pdf-menu__text strong {
+  color: #1e293b;
+  font-size: 13.5px;
+}
+
+.pdf-menu__text small {
+  color: #64748b;
+  font-size: 12px;
+}
+
+.pdf-menu__buttons {
+  display: flex;
+  flex-shrink: 0;
+  gap: 4px;
+}
+
+.pdf-menu__buttons button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 9px;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+  background: #fff;
+  color: #334155;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.pdf-menu__buttons button:hover {
+  border-color: #a5c8f0;
+  background: #e7f5ff;
+  color: #1864ab;
+}
+
+/* =========================================
+   Signing history
+========================================= */
+
+.contract-signing-history {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.signing-history-intro {
+  padding: 16px 18px;
+  border-radius: 8px;
+  background: #f8fafc;
+  text-align: center;
+}
+
+.signing-history-intro h3 {
+  margin: 0;
+  color: #1e293b;
+  font-size: 15px;
+}
+
+.signing-history-intro p {
+  max-width: 560px;
+  margin: 6px auto 0;
+  color: #64748b;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.signing-history-facts {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 12px;
+}
+
+.signing-history-facts span {
+  padding: 4px 10px;
+  border: 1px solid #e2e8f0;
+  border-radius: 999px;
+  background: #fff;
+  color: #475569;
+  font-size: 12px;
+}
+
+.signing-timeline {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.history-card {
+  display: grid;
+  grid-template-columns: minmax(170px, 230px) minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 20px;
+  padding: 10px 14px;
+  border: 1px solid #e5e7eb;
+  border-left: 4px solid #cbd5e1;
+  border-radius: 8px;
+  background: #fff;
+}
+
+/* Notes, LLM output etc. go on their own full-width row */
+.history-card > :not(.history-card__header):not(.signer-steps):not(.signer-history-actions) {
+  grid-column: 1 / -1;
+}
+
+.history-card--completed { border-left-color: #2f9e44; }
+.history-card--declined,
+.history-card--failed { border-left-color: #e03131; }
+.history-card--awaiting-user-confirmation { border-left-color: #f08c00; }
+.history-card--awaiting-email,
+.history-card--awaiting-eid-approval,
+.history-card--submitting-eid,
+.history-card--sending-mail,
+.history-card--resending { border-left-color: #228be6; }
+
+.history-card__header {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+}
+
+.history-card__number {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #e7f5ff;
+  color: #1864ab;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.history-card__who {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.history-card__name {
+  overflow: hidden;
+  color: #1e293b;
+  font-size: 13.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.history-card__mail {
+  overflow: hidden;
+  color: #64748b;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.history-card__status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.history-card__status .status-badge {
+  padding: 2px 7px;
+  font-size: 11px;
+}
+
+.history-card__signed-at {
+  color: #2b8a3e;
+  font-size: 11.5px;
+}
+
+.history-card__signed-at--declined {
+  color: #c92a2a;
+}
+
+/* Step tracker: Email sent -> Signed by email -> MitID sent -> Signed */
+.signer-steps {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.signer-step {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 0 4px;
+  text-align: center;
+}
+
+/* Connector line between dots */
+.signer-step + .signer-step::before {
+  content: "";
+  position: absolute;
+  top: 7px;
+  right: 50%;
+  left: -50%;
+  height: 2px;
+  background: #e2e8f0;
+}
+
+.signer-step--done + .signer-step::before {
+  background: #2f9e44;
+}
+
+.signer-step__dot {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  box-sizing: border-box;
+  border: 2px solid #cbd5e1;
+  border-radius: 50%;
+  background: #fff;
+  color: #fff;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.signer-step--done .signer-step__dot {
+  border-color: #2f9e44;
+  background: #2f9e44;
+}
+
+.signer-step--current .signer-step__dot {
+  border-color: #228be6;
+  box-shadow: 0 0 0 3px rgba(34, 139, 230, 0.15);
+}
+
+.signer-step--failed .signer-step__dot {
+  border-color: #e03131;
+  background: #e03131;
+}
+
+.signer-step__label {
+  color: #334155;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.signer-step__label em {
+  color: #64748b;
+  font-style: normal;
+  font-weight: 500;
+}
+
+.signer-step--pending .signer-step__label {
+  color: #94a3b8;
+}
+
+.signer-step--failed .signer-step__label {
+  color: #c92a2a;
+}
+
+.signer-step__time {
+  color: #64748b;
+  font-size: 10.5px;
+}
+
+.signer-step--current .signer-step__time {
+  color: #1864ab;
+}
+
+.history-card__note {
+  margin: 8px 0 0;
+  color: #64748b;
+  font-size: 12px;
+}
+
+.history-card .signer-llm-status {
+  margin-top: 8px;
+}
+
+.signer-llm-review {
+  margin: 8px 0 0;
+  color: #475569;
+  font-size: 12.5px;
+  text-align: left;
+}
+
+.signer-llm-review summary {
+  color: #475569;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.signer-llm-review p {
+  margin: 8px 0 0;
+  padding: 10px 12px;
+  border-radius: 6px;
+  background: #f8fafc;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.signer-history-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+}
+
+.signer-history-actions .btn-icon-text {
+  justify-content: center;
+  padding: 5px 10px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.btn-resend {
+  border: 1px solid #a5d8ff;
+  background: #e7f5ff;
+  color: #1864ab;
+}
+
+.btn-resend:hover:not(:disabled) {
+  background: #d0ebff;
+}
+
+.btn-icon-text:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.history-card__sent {
+  color: #2b8a3e;
+  font-size: 12.5px;
+}
+
+.history-card__hint {
+  color: #94a3b8;
+  font-size: 12.5px;
+}
+
+.no-signing-history {
+  padding: 18px;
+  color: #64748b;
+  font-size: 13px;
+  text-align: center;
+}
+
+@media (max-width: 850px) {
+  .history-card {
+    grid-template-columns: 1fr;
+    row-gap: 10px;
+  }
+
+  .signer-history-actions {
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+}
+
+@media (max-width: 600px) {
+  .signer-steps {
+    grid-template-columns: 1fr 1fr;
+    row-gap: 10px;
+  }
+
+  /* No connector across the row break */
+  .signer-step:nth-child(3)::before {
+    display: none;
+  }
+
+  .pdf-menu__row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .pdf-menu__buttons button {
+    flex: 1;
+    justify-content: center;
+  }
+}
+
+/* =========================================
+   Folders: sidebar + layout
+========================================= */
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.dashboard-content--with-folders {
+  display: grid;
+  grid-template-columns: 232px minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+
+.folder-sidebar {
+  position: sticky;
+  top: 0;
+  background: #ffffff;
+  border: 1px solid #e9ecef;
+  border-radius: 12px;
+  padding: 14px 10px;
+}
+
+.folder-sidebar__heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 6px 8px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+  color: #868e96;
+}
+
+.folder-sidebar__add {
+  display: inline-flex;
+  padding: 5px;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  color: #868e96;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.folder-sidebar__add:hover {
+  background: #f1f3f5;
+  color: #228be6;
+}
+
+.folder-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.folder-list--user {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid #f1f3f5;
+}
+
+.folder-list--user:empty {
+  display: none;
+}
+
+.folder-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  border-radius: 8px;
+  transition: background 0.15s, box-shadow 0.15s;
+}
+
+.folder-item:hover {
+  background: #f8f9fa;
+}
+
+.folder-item.is-selected {
+  background: #e7f5ff;
+}
+
+.folder-item.is-drop-target {
+  background: #d0ebff;
+  box-shadow: inset 0 0 0 2px #228be6;
+}
+
+.folder-item__button {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 8px;
+  border: none;
+  background: none;
+  color: #343a40;
+  font: inherit;
+  font-size: 13.5px;
+  text-align: left;
+  cursor: pointer;
+  border-radius: 8px;
+}
+
+.folder-item__button:focus-visible {
+  outline: 2px solid #228be6;
+  outline-offset: -2px;
+}
+
+.folder-item.is-selected .folder-item__button {
+  color: #1864ab;
+  font-weight: 600;
+}
+
+.folder-item__icon {
+  display: inline-flex;
+  flex-shrink: 0;
+  color: #868e96;
+  font-size: 14px;
+}
+
+.folder-item.is-selected .folder-item__icon {
+  color: #228be6;
+}
+
+.folder-item__label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.folder-item__count {
+  flex-shrink: 0;
+  min-width: 18px;
+  color: #868e96;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+/* Contracts still awaiting signatures in this folder */
+.folder-item__waiting {
+  flex-shrink: 0;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #fff4e6;
+  color: #d9480f;
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Rename / delete: shown on hover or keyboard focus, over the count */
+.folder-item__actions {
+  position: absolute;
+  right: 4px;
+  display: none;
+  gap: 2px;
+  padding-left: 6px;
+  background: inherit;
+}
+
+.folder-item:hover .folder-item__actions,
+.folder-item:focus-within .folder-item__actions {
+  display: inline-flex;
+}
+
+.folder-item:hover .folder-item__count,
+.folder-item:focus-within .folder-item__count,
+.folder-item:hover .folder-item__waiting,
+.folder-item:focus-within .folder-item__waiting {
+  visibility: hidden;
+}
+
+.folder-item__actions button {
+  display: inline-flex;
+  padding: 6px;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  color: #868e96;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.folder-item__actions button:hover {
+  background: #e9ecef;
+  color: #212529;
+}
+
+.folder-item__actions button:last-child:hover {
+  color: #c92a2a;
+}
+
+.folder-item.is-editing {
+  background: none;
+  padding: 2px 0;
+}
+
+/* Name field with a small round "save" button inside it */
+.folder-name-form {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  height: 34px;
+  box-sizing: border-box;
+  padding: 0 4px 0 10px;
+  border: 1px solid #228be6;
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: 0 0 0 3px rgba(34, 139, 230, 0.15);
+}
+
+.folder-name-form input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  font: inherit;
+  font-size: 13px;
+  color: #212529;
+}
+
+.folder-name-form button {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: #228be6;
+  color: #fff;
+  font-size: 10px;
+  cursor: pointer;
+  transition: background 0.15s, opacity 0.15s, transform 0.15s;
+}
+
+.folder-name-form button:hover:not(:disabled) {
+  background: #1c7ed6;
+  transform: scale(1.06);
+}
+
+/* Nothing typed yet: keep the button out of the way */
+.folder-name-form button:disabled {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.folder-sidebar__new {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  margin-top: 8px;
+  padding: 8px;
+  border: 1px dashed #ced4da;
+  border-radius: 8px;
+  background: none;
+  color: #495057;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.folder-sidebar__new:hover {
+  border-color: #228be6;
+  color: #1864ab;
+  background: #f8fbff;
+}
+
+.folder-sidebar__hint {
+  margin: 10px 6px 0;
+  color: #adb5bd;
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+
+.folder-search-elsewhere {
+  padding: 9px 12px;
+  border-radius: 8px;
+  background: #f8f9fa;
+  color: #495057;
+  font-size: 13px;
+}
+
+.folder-search-elsewhere button {
+  border: none;
+  background: none;
+  padding: 0;
+  color: #228be6;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.folder-search-elsewhere button:hover {
+  text-decoration: underline;
+}
+
+/* Folder name on a contract (shown in "All contracts") */
+.contract-folder-pill {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #f1f3f5;
+  color: #495057;
+  font-size: 11px;
+  vertical-align: 1px;
+}
+
+.contract-item-header[draggable="true"] {
+  cursor: grab;
+}
+
+.contract-item-header[draggable="true"]:active {
+  cursor: grabbing;
+}
+
+.contract-item-header button,
+.contract-item-header input {
+  cursor: pointer;
+}
+
+/* =========================================
+   "Move to folder" menu
+========================================= */
+
+.folder-menu {
+  position: relative;
+}
+
+.folder-menu__toggle {
+  max-width: 170px;
+}
+
+.folder-menu__current {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.folder-menu__toggle:not(.has-folder) {
+  color: #868e96;
+}
+
+.folder-menu__list {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 20;
+  width: 240px;
+  max-height: 320px;
+  overflow-y: auto;
+  padding: 6px;
+  background: #fff;
+  border: 1px solid #e9ecef;
+  border-radius: 10px;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.14);
+}
+
+.folder-menu__title {
+  padding: 6px 8px 4px;
+  color: #868e96;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+}
+
+.folder-menu__list > button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 8px;
+  border: none;
+  border-radius: 7px;
+  background: none;
+  color: #343a40;
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.folder-menu__list > button span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.folder-menu__list > button svg {
+  flex-shrink: 0;
+  color: #868e96;
+}
+
+.folder-menu__list > button:hover {
+  background: #f1f3f5;
+}
+
+.folder-menu__list > button svg.folder-menu__check {
+  color: #228be6;
+}
+
+.folder-menu__divider {
+  height: 1px;
+  margin: 4px 2px;
+  background: #f1f3f5;
+}
+
+.folder-menu__list .folder-name-form {
+  padding: 4px 2px;
+}
+
+/* =========================================
+   Signer summary on each contract row
+========================================= */
+
+.signer-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  margin-top: 12px;
+  padding-left: 48px; /* lines up with the title (36px icon + 12px gap) */
+}
+
+.signer-summary__progress {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.signer-summary__count {
+  color: #495057;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.signer-summary__bar {
+  position: relative;
+  width: 64px;
+  height: 6px;
+  border-radius: 999px;
+  background: #e9ecef;
+  overflow: hidden;
+}
+
+.signer-summary__bar > span {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: inherit;
+  background: #2f9e44;
+  transition: width 0.3s;
+}
+
+.signer-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.signer-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 200px;
+  padding: 3px 9px 3px 7px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+button.signer-chip {
+  cursor: pointer;
+}
+
+button.signer-chip:hover {
+  filter: brightness(0.97);
+  border-color: currentColor;
+}
+
+.signer-chip__icon {
+  display: inline-flex;
+  flex-shrink: 0;
+  font-size: 10px;
+}
+
+.signer-chip__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.signer-chip--signed {
+  background: #ebfbee;
+  color: #2b8a3e;
+}
+
+.signer-chip--waiting {
+  background: #f1f3f5;
+  color: #495057;
+}
+
+.signer-chip--waiting .signer-chip__icon {
+  color: #f08c00;
+}
+
+.signer-chip--action {
+  background: #fff4e6;
+  color: #d9480f;
+}
+
+.signer-chip--stopped {
+  background: #fff1f2;
+  color: #c92a2a;
+}
+
+@media (max-width: 900px) {
+  .dashboard-content--with-folders {
+    grid-template-columns: 1fr;
+  }
+
+  /* Folders become a horizontal, scrollable row above the list */
+  .folder-sidebar {
+    position: static;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px;
+    overflow-x: auto;
+  }
+
+  .folder-sidebar__heading,
+  .folder-sidebar__hint {
+    display: none;
+  }
+
+  .folder-list,
+  .folder-list--user {
+    flex-direction: row;
+    margin: 0;
+    padding: 0;
+    border: none;
+  }
+
+  .folder-item__button {
+    white-space: nowrap;
+  }
+
+  .folder-item__label {
+    overflow: visible;
+  }
+
+  .folder-sidebar__new {
+    width: auto;
+    margin: 0;
+    white-space: nowrap;
+  }
+
+  .signer-summary {
+    padding-left: 0;
+  }
+}
+
+/* Long translations / narrow windows: actions wrap under the title
+   instead of running off the edge. */
+.contract-item-header {
+  flex-wrap: wrap;
+  gap: 10px 16px;
+}
+
+.contract-actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
 }

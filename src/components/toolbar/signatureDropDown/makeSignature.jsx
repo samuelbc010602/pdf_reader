@@ -1,30 +1,99 @@
 
 import { useContext, useState, useEffect } from "react";
-import { DocSpecsContext, AuthContext } from "@/App";
+import { DocFileContext, DocActionsContext, AuthContext } from "@/contexts";
 import { DEV_MODE, DEV_INITIAL_STATE } from "@/config/devConfig";
 import "./makeSignature.css";
+import { useI18n } from "@/i18n";
+import { apiFetch } from "@/api";
+import { confirmDialog } from "@/components/dialog/dialog";
+
+// Last-used signing settings, remembered per browser (a convenience only).
+const SETTINGS_KEY = "signing-settings-v1";
+
+function loadSavedSettings() {
+  if (DEV_MODE) return {};
+  try {
+    return JSON.parse(window.localStorage.getItem(SETTINGS_KEY)) || {};
+  } catch {
+    return {};
+  }
+}
+
+function saveSettings(settings) {
+  try {
+    window.localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+  } catch {
+    // Storage unavailable (private mode etc.): just don't remember.
+  }
+}
+
+// Common misspellings of popular mail domains -> correct domain.
+const DOMAIN_TYPOS = {
+  "gmial.com": "gmail.com",
+  "gmal.com": "gmail.com",
+  "gamil.com": "gmail.com",
+  "gmaill.com": "gmail.com",
+  "gmail.co": "gmail.com",
+  "gmail.con": "gmail.com",
+  "gmail.dk": "gmail.com",
+  "gmail.se": "gmail.com",
+  "gmail.no": "gmail.com",
+  "hotmial.com": "hotmail.com",
+  "hotmai.com": "hotmail.com",
+  "hotmail.co": "hotmail.com",
+  "hotmail.con": "hotmail.com",
+  "outlok.com": "outlook.com",
+  "outlook.co": "outlook.com",
+  "outloo.com": "outlook.com",
+  "yaho.com": "yahoo.com",
+  "yahoo.co": "yahoo.com",
+  "icloud.co": "icloud.com",
+  "iclod.com": "icloud.com",
+};
+
+// "name@gmial.com" -> "name@gmail.com" (null when nothing to suggest).
+function suggestEmail(mail) {
+  const [local, domain] = mail.trim().toLowerCase().split("@");
+  if (!local || !domain) return null;
+  const fixed = DOMAIN_TYPOS[domain];
+  return fixed ? `${mail.trim().split("@")[0]}@${fixed}` : null;
+}
 
 export default function MakeSignature() {
+  const { t, language } = useI18n();
   const [isOpen, setIsOpen] = useState(false);
 
+  // Settings from the previous contract (read once).
+  const [saved] = useState(loadSavedSettings);
+
   const [signMethod, setSignMethod] = useState(
-    DEV_MODE ? DEV_INITIAL_STATE.signMethod : "eid"
+    DEV_MODE ? DEV_INITIAL_STATE.signMethod : saved.signMethod ?? "eid"
   );
 
   const [llmCheck, setLlmCheck] = useState(false);
   const [llmSigningPrompt, setLlmSigningPrompt] = useState("");
 
   const [signSamePdf, setSignSamePdf] = useState(
-    DEV_MODE ? DEV_INITIAL_STATE.signSamePdf : false
+    DEV_MODE ? DEV_INITIAL_STATE.signSamePdf : saved.signSamePdf ?? false
   );
 
   const [waitForPdfApproval, setWaitForPdfApproval] = useState(
-    DEV_MODE ? DEV_INITIAL_STATE.waitForPdfApproval : false
+    DEV_MODE ? DEV_INITIAL_STATE.waitForPdfApproval : saved.waitForPdfApproval ?? false
   );
 
   // Basic validation of the signed PDF/message before proceeding.
   // Enabled by default, but only used when waitForPdfApproval is enabled.
-  const [sanityCheck, setSanityCheck] = useState(true);
+  const [sanityCheck, setSanityCheck] = useState(saved.sanityCheck ?? true);
+
+  // Automatic reminders to signers who have not answered (per-signer flow).
+  const [remindersEnabled, setRemindersEnabled] = useState(saved.remindersEnabled ?? true);
+  const [reminderIntervalDays, setReminderIntervalDays] = useState(saved.reminderIntervalDays ?? 3);
+
+  // Mail the sender when everyone has signed or someone declines.
+  const [notifySender, setNotifySender] = useState(saved.notifySender ?? true);
+
+  // People the user has sent to before (suggestions for the email field).
+  const [recentSigners, setRecentSigners] = useState([]);
 
   const [signers, setSigners] = useState(() =>
     DEV_MODE
@@ -36,15 +105,15 @@ export default function MakeSignature() {
   );
 
   const [orderingMatters, setOrderingMatters] = useState(
-    DEV_MODE ? DEV_INITIAL_STATE.orderingMatters : false
+    DEV_MODE ? DEV_INITIAL_STATE.orderingMatters : saved.orderingMatters ?? false
   );
 
   const [senderEmail, setSenderEmail] = useState("");
   const [error, setError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const { getCurrentFile, fileName, uploadedFile } =
-    useContext(DocSpecsContext);
+  const { fileName, uploadedFile } = useContext(DocFileContext);
+  const { getCurrentFile } = useContext(DocActionsContext);
 
   const { user } = useContext(AuthContext);
 
@@ -79,6 +148,19 @@ export default function MakeSignature() {
     }
   }, [accountEmail]);
 
+  useEffect(() => {
+    if (!isOpen || !isLoggedIn) return undefined;
+
+    let active = true;
+    apiFetch("/api/dashboard/recent-signers")
+      .then((data) => active && setRecentSigners(data.signers || []))
+      .catch(() => {});
+
+    return () => {
+      active = false;
+    };
+  }, [isOpen, isLoggedIn]);
+
   // --------------------------------------------------
   // Signer management
   // --------------------------------------------------
@@ -104,11 +186,30 @@ export default function MakeSignature() {
 
   function updateSigner(id, field, value) {
     setSigners((current) =>
-      current.map((signer) =>
-        signer.id === id ? { ...signer, [field]: value } : signer
-      )
+      current.map((signer) => {
+        if (signer.id !== id) return signer;
+
+        const next = { ...signer, [field]: value };
+
+        // Picked a known signer's email: fill in their name too.
+        if (field === "mail" && !signer.name.trim()) {
+          const known = recentSigners.find(
+            (entry) => entry.mail.toLowerCase() === value.trim().toLowerCase()
+          );
+          if (known?.name) next.name = known.name;
+        }
+
+        return next;
+      })
     );
   }
+
+  // Emails used by more than one signer (lower-case).
+  const duplicateMails = new Set(
+    signers
+      .map((signer) => signer.mail.trim().toLowerCase())
+      .filter((mail, index, all) => mail && all.indexOf(mail) !== index)
+  );
 
   function moveSigner(index, direction) {
     setSigners((current) => {
@@ -149,7 +250,7 @@ export default function MakeSignature() {
     setError("");
 
     if (!uploadedFile) {
-      setError("No document has been selected.");
+      setError(t("No document has been selected."));
       return;
     }
 
@@ -157,12 +258,12 @@ export default function MakeSignature() {
       !effectiveSenderEmail.trim() ||
       !isValidEmail(effectiveSenderEmail)
     ) {
-      setError("Please provide a valid email address.");
+      setError(t("Please provide a valid email address."));
       return;
     }
 
     if (waitForPdfApproval && llmCheck && !llmSigningPrompt.trim()) {
-      setError("Please describe how the document should be signed.");
+      setError(t("Please describe how the document should be signed."));
       return;
     }
 
@@ -172,65 +273,72 @@ export default function MakeSignature() {
           !signer.name.trim() || !signer.mail.trim()
       )
     ) {
-      setError("Please enter a name and email for every signer.");
+      setError(t("Please enter a name and email for every signer."));
       return;
     }
 
     if (
       signers.some((signer) => !isValidEmail(signer.mail))
     ) {
-      setError("Please enter valid email addresses for all signers.");
+      setError(t("Please enter valid email addresses for all signers."));
       return;
     }
 
-    const signerSummary = signers
-      .map(
-        (signer, index) =>
-          `${index + 1}. ${signer.name} (${signer.mail})`
-      )
-      .join("\n");
+    if (duplicateMails.size > 0) {
+      setError(t("Each signer needs a different email address."));
+      return;
+    }
 
-    const accessDescription = isLoggedIn
-      ? "The contract will be saved to your account and available in your dashboard."
-      : `A private, one-time access link will be sent to ${effectiveSenderEmail}. You can use it to view the contract and track the signing process.`;
+    // Only the settings that apply are listed, to keep the summary short.
+    const approvalChecks = [
+      sanityCheck && t("Sanity check"),
+      llmCheck && t("LLM signing check"),
+      signSamePdf && t("Sign same PDF"),
+    ].filter(Boolean);
 
-    const confirmation = [
-      "Please confirm the contract settings:",
-      "",
-      `Document: ${fileName || "Untitled document"}`,
-      `Sender: ${senderName}`,
-      `Sender email: ${effectiveSenderEmail}`,
-      `Access: ${isLoggedIn ? "Account dashboard" : "One-time email link"}`,
-      `Signing method: ${signMethod === "eid" ? "eID" : "Email"}`,
-      `Number of signers: ${signers.length}`,
-      `Signing order: ${orderingMatters ? "Sequential" : "Any order"}`,
-      `Wait for PDF approval: ${waitForPdfApproval ? "Yes" : "No"}`,
-      `Sign same PDF: ${
-        waitForPdfApproval && signSamePdf ? "Yes" : "No"
-      }`,
-      `LLM signing check: ${
-        waitForPdfApproval && llmCheck ? "Enabled" : "Disabled"
-      }`,
-      `Sanity check: ${
-        waitForPdfApproval && sanityCheck ? "Enabled" : "Disabled"
-      }`,
-      "",
-      "Signers:",
-      signerSummary,
-      "",
-      accessDescription,
-      "",
-      "Do you want to send this contract?",
-      ...(waitForPdfApproval && llmCheck
-        ? [
-            "",
-            "LLM signing instructions:",
-            llmSigningPrompt.trim(),
-          ]
-        : [])
-    ].join("\n");
+    const rows = [
+      [t("Document"), fileName || t("Untitled document")],
+      [t("Signing method"), signMethod === "eid" ? "eID" : t("Email")],
+      [t("Signing order"), orderingMatters ? t("Sequential") : t("Any order")],
+      [
+        t("Wait for PDF approval"),
+        waitForPdfApproval
+          ? [t("Yes"), ...approvalChecks].join(" · ")
+          : t("No"),
+      ],
+      ...(waitForPdfApproval
+        ? [[
+            t("Automatic reminders"),
+            remindersEnabled
+              ? reminderIntervalDays === 1
+                ? t("Every day")
+                : t("Every {n} days", { n: reminderIntervalDays })
+              : t("Disabled"),
+          ]]
+        : []),
+      [t("Email me about the outcome"), notifySender ? t("Yes") : t("No")],
+      [t("Access"), isLoggedIn ? t("Account dashboard") : t("One-time email link")],
+    ];
 
-    if (!window.confirm(confirmation)) {
+    const confirmed = await confirmDialog({
+      title: t("Send this contract?"),
+      message: t("From {name} ({mail})", { name: senderName, mail: effectiveSenderEmail }),
+      rows,
+      list: {
+        label: `${t("Signers")} (${signers.length})`,
+        items: signers.map((signer) => `${signer.name} · ${signer.mail}`),
+      },
+      details:
+        waitForPdfApproval && llmCheck
+          ? { label: t("LLM signing instructions"), text: llmSigningPrompt.trim() }
+          : null,
+      note: isLoggedIn
+        ? t("The contract will be saved to your account and available in your dashboard.")
+        : t("A private, one-time access link will be sent to {mail}. You can use it to view the contract and track the signing process.", { mail: effectiveSenderEmail }),
+      confirmLabel: t("Send contract"),
+    });
+
+    if (!confirmed) {
       return;
     }
 
@@ -240,7 +348,7 @@ export default function MakeSignature() {
       const actualFile = await getCurrentFile();
 
       if (!actualFile) {
-        throw new Error("Could not retrieve the current PDF.");
+        throw new Error(t("Could not retrieve the current PDF."));
       }
 
       const formData = new FormData();
@@ -273,9 +381,19 @@ export default function MakeSignature() {
 
       formData.append("signers", JSON.stringify(signers));
 
+      // Mail language for guests (logged-in users use their profile language).
+      formData.append("language", language);
+
+      formData.append(
+        "reminders_enabled",
+        String(waitForPdfApproval && remindersEnabled)
+      );
+      formData.append("reminder_interval_days", String(reminderIntervalDays));
+      formData.append("notify_sender", String(notifySender));
+
       formData.append(
         "title",
-        fileName || "Untitled document"
+        fileName || t("Untitled document")
       );
 
       formData.append(
@@ -319,7 +437,7 @@ export default function MakeSignature() {
         result = JSON.parse(responseText);
       } catch {
         throw new Error(
-          `Server returned an invalid response: ${responseText}`
+          t("Server returned an invalid response: {response}", { response: responseText })
         );
       }
 
@@ -333,6 +451,18 @@ export default function MakeSignature() {
 
       console.log("Contract accepted:", result);
 
+      // Start the next contract with the same settings.
+      saveSettings({
+        signMethod,
+        orderingMatters,
+        waitForPdfApproval,
+        signSamePdf,
+        sanityCheck,
+        remindersEnabled,
+        reminderIntervalDays,
+        notifySender,
+      });
+
       setIsOpen(false);
       setError("");
 
@@ -343,8 +473,8 @@ export default function MakeSignature() {
       );
 
       setError(
-        err.message ||
-          "An error occurred while sending the contract."
+        t(err.message ||
+          "An error occurred while sending the contract.")
       );
     } finally {
       setIsSubmitting(false);
@@ -358,10 +488,10 @@ export default function MakeSignature() {
   return (
     <>
       <button
-        className="toolbar_button"
+        className="toolbar_button toolbar_button--signature"
         onClick={() => setIsOpen(true)}
       >
-        Signature
+        {t("Signature")}
       </button>
 
       {isOpen && (
@@ -380,20 +510,20 @@ export default function MakeSignature() {
             aria-labelledby="signature-title"
           >
             <button
-                className="signature-close"
-                onClick={() => setIsOpen(false)}
-                aria-label="Close"
-              >
-                ×
-              </button>
+              type="button"
+              className="signature-close"
+              onClick={() => setIsOpen(false)}
+              aria-label={t("Close")}
+            >
+              ×
+            </button>
 
             {/* Header */}
             <div className="signature-header">
-              <div>
-                <h2 id="signature-title">
-                  Send for signature
-                </h2>
-              </div>
+              <h2 id="signature-title">{t("Send for signature")}</h2>
+              <p>
+                {t("Set up who signs this document and how the signing process works.")}
+              </p>
             </div>
 
             {/* Sender / account access */}
@@ -405,15 +535,14 @@ export default function MakeSignature() {
                   </div>
 
                   <div className="account-access-content">
-                    <strong>Contract saved to your account</strong>
+                    <strong>{t("Contract saved to your account")}</strong>
 
                     <p>
-                      This contract will be associated with your
-                      account and available in your dashboard.
+                      {t("This contract will be associated with your account and available in your dashboard.")}
                     </p>
 
                     <span>
-                      {accountEmail || "Logged-in account"}
+                      {accountEmail || t("Logged-in account")}
                     </span>
                   </div>
                 </div>
@@ -425,17 +554,14 @@ export default function MakeSignature() {
                     </div>
 
                     <div className="guest-access-content">
-                      <strong>Access your contract by email</strong>
+                      <strong>{t("Access your contract by email")}</strong>
 
                       <p>
-                        After sending, we'll email you a private
-                        one-time link. From that page you can view
-                        your contract, see all signers, and follow
-                        the signing progress.
+                        {t("After sending, we'll email you a private one-time link. From that page you can view your contract, see all signers, and follow the signing progress.")}
                       </p>
 
                       <label className="signature-field">
-                        <span>Your email address</span>
+                        <span>{t("Your email address")}</span>
 
                         <input
                           type="email"
@@ -453,14 +579,11 @@ export default function MakeSignature() {
                   <div className="registration-promo">
                     <div>
                       <strong>
-                        Want to keep track of all your contracts?
+                        {t("Want to keep track of all your contracts?")}
                       </strong>
 
                       <p>
-                        Create a free account to get your own
-                        dashboard, revisit previous contracts,
-                        track signing activity and manage your
-                        documents in one place.
+                        {t("Create a free account to get your own dashboard, revisit previous contracts, track signing activity and manage your documents in one place.")}
                       </p>
                     </div>
 
@@ -468,7 +591,7 @@ export default function MakeSignature() {
                       type="button"
                       onClick={openRegistration}
                     >
-                      Register / Log in →
+                      {t("Register / Log in →")}
                     </button>
                   </div>
                 </>
@@ -481,9 +604,9 @@ export default function MakeSignature() {
             <section className="signature-section">
               <div className="section-heading">
                 <div>
-                  <h3>Signing method</h3>
+                  <h3>{t("Signing method")}</h3>
                   <p>
-                    Choose how recipients will sign the document.
+                    {t("Choose how recipients will sign the document.")}
                   </p>
                 </div>
               </div>
@@ -503,8 +626,8 @@ export default function MakeSignature() {
                   />
 
                   <span className="method-card-content">
-                    <strong>eID</strong>
-                    <small>Electronic identification</small>
+                    <strong>{t("eID")}</strong>
+                    <small>{t("Electronic identification")}</small>
                   </span>
                 </label>
 
@@ -522,8 +645,8 @@ export default function MakeSignature() {
                   />
 
                   <span className="method-card-content">
-                    <strong>Email signing</strong>
-                    <small>Sign through an email invitation</small>
+                    <strong>{t("Email signing")}</strong>
+                    <small>{t("Sign through an email invitation")}</small>
                   </span>
                 </label>
               </div>
@@ -535,150 +658,218 @@ export default function MakeSignature() {
             <section className="signature-section">
               <div className="section-heading">
                 <div>
-                  <h3>Signing settings</h3>
+                  <h3>{t("Signing settings")}</h3>
                   <p>
-                    Control how the signing process works.
+                    {t("Control how the signing process works.")}
                   </p>
                 </div>
               </div>
 
-              <div className="signature-settings">
-                {/* Signing order */}
-                <label className="setting-row">
-                  <input
-                    type="checkbox"
-                    checked={orderingMatters}
-                    onChange={(e) =>
-                      setOrderingMatters(e.target.checked)
-                    }
-                  />
+              {/* General */}
+              <div className="settings-group">
+                <div className="settings-group-title">{t("General")}</div>
 
-                  <span className="setting-content">
-                    <strong>Signing order matters</strong>
-                    <small>
-                      Signers must sign in the order listed below.
-                    </small>
-                  </span>
-                </label>
+                <div className="signature-settings">
+                  {/* Signing order */}
+                  <label className="setting-row">
+                    <input
+                      type="checkbox"
+                      checked={orderingMatters}
+                      onChange={(e) =>
+                        setOrderingMatters(e.target.checked)
+                      }
+                    />
 
-                {/* Wait for PDF approval */}
-                <label className="setting-row">
-                  <input
-                    type="checkbox"
-                    checked={waitForPdfApproval}
-                    onChange={(e) => {
-                      setWaitForPdfApproval(e.target.checked);
-                      setError("");
-                    }}
-                  />
+                    <span className="setting-content">
+                      <strong>{t("Signing order matters")}</strong>
+                      <small>
+                        {t("Signers must sign in the order listed below.")}
+                      </small>
+                    </span>
+                  </label>
 
-                  <span className="setting-content">
-                    <strong>Wait for PDF approval</strong>
-                    <small>
-                      Wait for the PDF to be approved before
-                      proceeding with the next signing step.
-                    </small>
-                  </span>
-                </label>
+                  {/* Tell the sender how it went */}
+                  <label className="setting-row">
+                    <input
+                      type="checkbox"
+                      checked={notifySender}
+                      onChange={(e) => setNotifySender(e.target.checked)}
+                    />
 
-                {/* Additional settings are only available when approval is enabled. */}
-                {waitForPdfApproval && (
-                  <div className="approval-settings">
-                    {/* Sign same PDF */}
-                    <label className="setting-row">
-                      <input
-                        type="checkbox"
-                        checked={signSamePdf}
-                        onChange={(e) =>
-                          setSignSamePdf(e.target.checked)
-                        }
-                      />
+                    <span className="setting-content">
+                      <strong>{t("Email me about the outcome")}</strong>
+                      <small>
+                        {t("Get an email when everyone has signed, or if a signer declines.")}
+                      </small>
+                    </span>
+                  </label>
+                </div>
+              </div>
 
-                      <span className="setting-content">
-                        <strong>Sign the same PDF</strong>
-                        <small>
-                          Use the previously signed PDF for the next
-                          signer.
-                        </small>
-                      </span>
-                    </label>
+              {/* PDF approval flow */}
+              <div className="settings-group">
+                <div className="settings-group-title">{t("PDF approval")}</div>
 
-                    {/* LLM signing check */}
-                    <label className="setting-row">
-                      <input
-                        type="checkbox"
-                        checked={llmCheck}
-                        onChange={(e) => {
-                          setLlmCheck(e.target.checked);
-                          setError("");
-                        }}
-                      />
+                <div
+                  className={`signature-settings approval-card ${
+                    waitForPdfApproval ? "approval-card--open" : ""
+                  }`}
+                >
+                  {/* Master switch */}
+                  <label className="setting-row approval-toggle">
+                    <span className="setting-content">
+                      <strong>{t("Wait for PDF approval")}</strong>
+                      <small>
+                        {t("Wait for the PDF to be approved before proceeding with the next signing step.")}
+                      </small>
+                    </span>
 
-                      <span className="setting-content">
-                        <strong>LLM signing check</strong>
-                        <small>
-                          Use an LLM to analyse the document and check
-                          whether the signing process follows your
-                          instructions.
-                        </small>
-                      </span>
-                    </label>
+                    <input
+                      type="checkbox"
+                      role="switch"
+                      className="setting-switch"
+                      checked={waitForPdfApproval}
+                      aria-expanded={waitForPdfApproval}
+                      aria-controls="approval-settings"
+                      onChange={(e) => {
+                        setWaitForPdfApproval(e.target.checked);
+                        setError("");
+                      }}
+                    />
+                  </label>
 
-                    {llmCheck && (
-                      <div className="llm-signing-prompt">
-                        <label htmlFor="llm-signing-prompt">
-                          Signing instructions
+                  {/* Additional settings are only available when approval is enabled. */}
+                  {waitForPdfApproval && (
+                    <div className="approval-settings" id="approval-settings">
+                      {/* Document */}
+                      <div className="approval-subgroup">
+                        <div className="approval-subgroup-title">{t("Document")}</div>
+
+                        <label className="setting-row">
+                          <input
+                            type="checkbox"
+                            checked={signSamePdf}
+                            onChange={(e) =>
+                              setSignSamePdf(e.target.checked)
+                            }
+                          />
+
+                          <span className="setting-content">
+                            <strong>{t("Sign the same PDF")}</strong>
+                            <small>
+                              {t("Use the previously signed PDF for the next signer.")}
+                            </small>
+                          </span>
+                        </label>
+                      </div>
+
+                      {/* Checks on the returned PDF */}
+                      <div className="approval-subgroup">
+                        <div className="approval-subgroup-title">{t("Checks")}</div>
+
+                        <label className="setting-row">
+                          <input
+                            type="checkbox"
+                            checked={sanityCheck}
+                            onChange={(e) =>
+                              setSanityCheck(e.target.checked)
+                            }
+                          />
+
+                          <span className="setting-content">
+                            <strong>
+                              {t("Sanity check")}
+                              <span className="setting-badge">{t("Recommended")}</span>
+                            </strong>
+                            <small>
+                              {t("Basic checks, such as checking that the signed PDF was received and that the received message is not empty. If validation fails, retry sending the document to the signer.")}
+                            </small>
+                          </span>
                         </label>
 
-                        <p>
-                          Describe how the document is supposed to be
-                          signed by the different parties. These
-                          instructions will be used by the LLM when
-                          analysing the document.
-                        </p>
+                        <label className="setting-row">
+                          <input
+                            type="checkbox"
+                            checked={llmCheck}
+                            onChange={(e) => {
+                              setLlmCheck(e.target.checked);
+                              setError("");
+                            }}
+                          />
 
-                        <textarea
-                          id="llm-signing-prompt"
-                          value={llmSigningPrompt}
-                          onChange={(e) =>
-                            setLlmSigningPrompt(e.target.value)
-                          }
-                          placeholder="Example: The employer should sign first, followed by the employee. Both parties must sign the final agreement, and the employee should not sign before the employer has approved the terms."
-                          rows={5}
-                          maxLength={10000}
-                        />
+                          <span className="setting-content">
+                            <strong>{t("LLM signing check")}</strong>
+                            <small>
+                              {t("Use an LLM to analyse the document and check whether the signing process follows your instructions.")}
+                            </small>
+                          </span>
+                        </label>
 
-                        <span className="llm-prompt-counter">
-                          {llmSigningPrompt.length} / 10,000 characters
-                        </span>
+                        {llmCheck && (
+                          <div className="llm-signing-prompt">
+                            <label htmlFor="llm-signing-prompt">
+                              {t("Signing instructions")}
+                            </label>
+
+                            <p>
+                              {t("Describe how the document is supposed to be signed by the different parties. These instructions will be used by the LLM when analysing the document.")}
+                            </p>
+
+                            <textarea
+                              id="llm-signing-prompt"
+                              value={llmSigningPrompt}
+                              onChange={(e) =>
+                                setLlmSigningPrompt(e.target.value)
+                              }
+                              placeholder={t("Example: The employer should sign first, followed by the employee. Both parties must sign the final agreement, and the employee should not sign before the employer has approved the terms.")}
+                              rows={5}
+                              maxLength={10000}
+                            />
+
+                            <span className="llm-prompt-counter">
+                              {t("{count} / 10,000 characters", { count: llmSigningPrompt.length })}
+                            </span>
+                          </div>
+                        )}
                       </div>
-                    )}
 
-                    {/* Basic sanity check */}
-                    <label className="setting-row">
-                      <input
-                        type="checkbox"
-                        checked={sanityCheck}
-                        onChange={(e) =>
-                          setSanityCheck(e.target.checked)
-                        }
-                      />
+                      {/* Follow-up */}
+                      <div className="approval-subgroup">
+                        <div className="approval-subgroup-title">{t("Follow-up")}</div>
 
-                      <span className="setting-content">
-                        <strong>
-                          Sanity check (Recommeded)
-                        </strong>
-                        <small>
-                          Basic checks, such as checking that the
-                          signed PDF was received and that
-                          the received message is not empty. If
-                          validation fails, retry sending the document
-                          to the signer. 
-                        </small>
-                      </span>
-                    </label>
-                  </div>
-                )}
+                        <div className="setting-row setting-row--with-control">
+                          <input
+                            id="reminders-enabled"
+                            type="checkbox"
+                            checked={remindersEnabled}
+                            onChange={(e) => setRemindersEnabled(e.target.checked)}
+                          />
+
+                          <label className="setting-content" htmlFor="reminders-enabled">
+                            <strong>{t("Automatic reminders")}</strong>
+                            <small>
+                              {t("Remind signers who have not answered, up to 3 times per step (email and MitID).")}
+                            </small>
+                          </label>
+
+                          <select
+                            className="setting-select"
+                            value={reminderIntervalDays}
+                            disabled={!remindersEnabled}
+                            aria-label={t("Reminder interval")}
+                            onChange={(e) => setReminderIntervalDays(Number(e.target.value))}
+                          >
+                            {[1, 2, 3, 5, 7].map((days) => (
+                              <option key={days} value={days}>
+                                {days === 1 ? t("Every day") : t("Every {n} days", { n: days })}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
               </div>
             </section>
 
@@ -688,9 +879,9 @@ export default function MakeSignature() {
             <section className="signature-section">
               <div className="signers-heading">
                 <div>
-                  <h3>Signers</h3>
+                  <h3>{t("Signers")}</h3>
                   <p>
-                    Add the people who need to sign this document.
+                    {t("Add the people who need to sign this document.")}
                   </p>
                 </div>
 
@@ -698,6 +889,16 @@ export default function MakeSignature() {
                   {signers.length} / 20
                 </span>
               </div>
+
+              {recentSigners.length > 0 && (
+                <datalist id="recent-signer-mails">
+                  {recentSigners.map((entry) => (
+                    <option key={entry.mail} value={entry.mail}>
+                      {entry.name}
+                    </option>
+                  ))}
+                </datalist>
+              )}
 
               <div className="signer-list">
                 {signers.map((signer, index) => (
@@ -711,7 +912,7 @@ export default function MakeSignature() {
 
                     <div className="signer-fields">
                       <label className="signer-field">
-                        <span>Name</span>
+                        <span>{t("Name")}</span>
 
                         <input
                           type="text"
@@ -723,16 +924,18 @@ export default function MakeSignature() {
                               e.target.value
                             )
                           }
-                          placeholder="Full name"
+                          placeholder={t("Full name")}
                         />
                       </label>
 
                       <label className="signer-field">
-                        <span>Email address</span>
+                        <span>{t("Email address")}</span>
 
                         <input
                           type="email"
                           value={signer.mail}
+                          list={recentSigners.length ? "recent-signer-mails" : undefined}
+                          aria-invalid={duplicateMails.has(signer.mail.trim().toLowerCase())}
                           onChange={(e) =>
                             updateSigner(
                               signer.id,
@@ -742,6 +945,27 @@ export default function MakeSignature() {
                           }
                           placeholder="name@example.com"
                         />
+
+                        {duplicateMails.has(signer.mail.trim().toLowerCase()) ? (
+                          <small className="signer-field-hint signer-field-hint--error">
+                            {t("This email is used for more than one signer.")}
+                          </small>
+                        ) : (
+                          suggestEmail(signer.mail) && (
+                            <small className="signer-field-hint">
+                              {t("Did you mean")}{" "}
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  updateSigner(signer.id, "mail", suggestEmail(signer.mail))
+                                }
+                              >
+                                {suggestEmail(signer.mail)}
+                              </button>
+                              ?
+                            </small>
+                          )
+                        )}
                       </label>
                     </div>
 
@@ -749,8 +973,8 @@ export default function MakeSignature() {
                       <button
                         type="button"
                         className="icon-button"
-                        title="Move up"
-                        aria-label={`Move signer ${index + 1} up`}
+                        title={t("Move up")}
+                        aria-label={t("Move signer {n} up", { n: index + 1 })}
                         disabled={index === 0}
                         onClick={() =>
                           moveSigner(index, -1)
@@ -762,8 +986,8 @@ export default function MakeSignature() {
                       <button
                         type="button"
                         className="icon-button"
-                        title="Move down"
-                        aria-label={`Move signer ${index + 1} down`}
+                        title={t("Move down")}
+                        aria-label={t("Move signer {n} down", { n: index + 1 })}
                         disabled={index === signers.length - 1}
                         onClick={() =>
                           moveSigner(index, 1)
@@ -776,8 +1000,8 @@ export default function MakeSignature() {
                         <button
                           type="button"
                           className="icon-button remove-signer"
-                          title="Remove signer"
-                          aria-label={`Remove signer ${index + 1}`}
+                          title={t("Remove signer")}
+                          aria-label={t("Remove signer {n}", { n: index + 1 })}
                           onClick={() =>
                             removeSigner(signer.id)
                           }
@@ -793,8 +1017,8 @@ export default function MakeSignature() {
               <div className="add-signer-row">
                 <span>
                   {signers.length >= 20
-                    ? "Maximum number of signers reached"
-                    : "Need another signer?"}
+                    ? t("Maximum number of signers reached")
+                    : t("Need another signer?")}
                 </span>
 
                 <button
@@ -803,15 +1027,14 @@ export default function MakeSignature() {
                   disabled={signers.length >= 20}
                   onClick={addSigner}
                 >
-                  + Add signer
+                  {t("+ Add signer")}
                 </button>
               </div>
 
               {orderingMatters && (
                 <div className="signing-order-hint">
                   <span>ⓘ</span>
-                  Signers will be invited sequentially,
-                  starting with signer 1.
+                  {t("Signers will be invited sequentially, starting with signer 1.")}
                 </div>
               )}
             </section>
@@ -831,7 +1054,7 @@ export default function MakeSignature() {
                 onClick={() => setIsOpen(false)}
                 disabled={isSubmitting}
               >
-                Cancel
+                {t("Cancel")}
               </button>
 
               <button
@@ -839,7 +1062,7 @@ export default function MakeSignature() {
                 onClick={handleStartSigning}
                 disabled={isSubmitting}
               >
-                {isSubmitting ? "Sending..." : "Review & send"}
+                {isSubmitting ? t("Sending...") : t("Review & send")}
 
                 {!isSubmitting && <span>→</span>}
               </button>

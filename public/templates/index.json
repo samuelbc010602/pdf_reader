@@ -1,0 +1,204 @@
+[
+  {
+    "id": "invoice",
+    "file": "invoice.json",
+    "title": "Invoice",
+    "description": "A practical invoice with customer details, line items, totals, and payment notes.",
+    "tags": [
+      "Invoice",
+      "Business",
+      "Table",
+      "Visual"
+    ],
+    "pages": 1,
+    "fields": 18
+  },
+  {
+    "id": "invoice-blue",
+    "file": "invoice-blue.json",
+    "title": "Invoice Blue",
+    "description": "A blue invoice variant for a more branded business document.",
+    "tags": [
+      "Invoice",
+      "Business",
+      "Table"
+    ],
+    "pages": 1,
+    "fields": 35
+  },
+  {
+    "id": "invoice-green",
+    "file": "invoice-green.json",
+    "title": "Invoice Green",
+    "description": "A green invoice variant with a calm accounting-oriented look.",
+    "tags": [
+      "Invoice",
+      "Business",
+      "Table"
+    ],
+    "pages": 1,
+    "fields": 25
+  },
+  {
+    "id": "invoice-white",
+    "file": "invoice-white.json",
+    "title": "Invoice White",
+    "description": "A restrained white invoice layout with a clean printable style.",
+    "tags": [
+      "Invoice",
+      "Business",
+      "Table"
+    ],
+    "pages": 1,
+    "fields": 35
+  },
+  {
+    "id": "new-sale-quotation",
+    "file": "new-sale-quotation.json",
+    "title": "Sales Quotation",
+    "description": "A sales quotation template with product rows and business summary fields.",
+    "tags": [
+      "Quote",
+      "Business",
+      "Table"
+    ],
+    "pages": 3,
+    "fields": 49
+  },
+  {
+    "id": "quotes",
+    "file": "quotes.json",
+    "title": "Quotes",
+    "description": "A quote document layout for proposals, estimates, and short commercial offers.",
+    "tags": [
+      "Quote",
+      "Business",
+      "Table",
+      "Visual"
+    ],
+    "pages": 1,
+    "fields": 18
+  },
+  {
+    "id": "address-label-6",
+    "file": "address-label-6.json",
+    "title": "Address Label 6",
+    "description": "A larger 6-label address sheet with room for longer addresses.",
+    "tags": [
+      "Labels",
+      "Shipping"
+    ],
+    "pages": 1,
+    "fields": 36
+  },
+  {
+    "id": "address-label-10",
+    "file": "address-label-10.json",
+    "title": "Address Label 10",
+    "description": "A 10-label address sheet for shipping and mailing workflows.",
+    "tags": [
+      "Labels",
+      "Shipping"
+    ],
+    "pages": 1,
+    "fields": 30
+  },
+  {
+    "id": "address-label-30",
+    "file": "address-label-30.json",
+    "title": "Address Label 30",
+    "description": "A compact 30-label address sheet for dense mailing labels.",
+    "tags": [
+      "Labels",
+      "Shipping"
+    ],
+    "pages": 1,
+    "fields": 90
+  },
+  {
+    "id": "z-fold-brochure",
+    "file": "z-fold-brochure.json",
+    "title": "Z-Fold Brochure",
+    "description": "A z-fold brochure layout for tri-fold print and promotional material.",
+    "tags": [
+      "Brochure",
+      "Print"
+    ],
+    "pages": 2,
+    "fields": 27
+  },
+  {
+    "id": "pedigree",
+    "file": "pedigree.json",
+    "title": "Pedigree",
+    "description": "A pedigree-style relationship chart for structured family or lineage data.",
+    "tags": [
+      "Chart",
+      "QR",
+      "Image",
+      "Visual"
+    ],
+    "pages": 1,
+    "fields": 8
+  },
+  {
+    "id": "qr-title",
+    "file": "qr-title.json",
+    "title": "QR Title",
+    "description": "A QR code template with a prominent title and simple scan instructions.",
+    "tags": [
+      "QR",
+      "Label"
+    ],
+    "pages": 1,
+    "fields": 80
+  },
+  {
+    "id": "qr-lines",
+    "file": "qr-lines.json",
+    "title": "QR Lines",
+    "description": "A QR code template with line-based metadata and compact supporting text.",
+    "tags": [
+      "QR",
+      "Label"
+    ],
+    "pages": 1,
+    "fields": 150
+  },
+  {
+    "id": "table-image-column",
+    "file": "table-image-column.json",
+    "title": "Table with image column",
+    "description": "A table with a centered PNG photo column at a fixed 20mm height.",
+    "tags": [
+      "Table",
+      "Image"
+    ],
+    "pages": 1,
+    "fields": 1
+  },
+  {
+    "id": "location-arrow",
+    "file": "location-arrow.json",
+    "title": "Location Arrow",
+    "description": "A location marker template that highlights points with arrow indicators.",
+    "tags": [
+      "Map",
+      "Visual"
+    ],
+    "pages": 1,
+    "fields": 60
+  },
+  {
+    "id": "location-number",
+    "file": "location-number.json",
+    "title": "Location Number",
+    "description": "A location marker template that labels points with numbered badges.",
+    "tags": [
+      "Map",
+      "Visual"
+    ],
+    "pages": 1,
+    "fields": 90
+  }
+]

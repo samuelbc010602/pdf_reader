@@ -1,11 +1,11 @@
-import { Field } from "@base-ui/react";
-import { DocSpecsContext } from "@/App";
-import { useContext } from "react";
+import { preloadViewer } from "@/components/document/pdf_editors/loaders";
 
+// Opens a file picker. Switching away from the current document/editor (and
+// asking to discard changes) is handled by document.jsx once a file is chosen.
+export default function OpenFile({ setUploadedFile, setFileName, setFileType }) {
+    // Download the viewer while the user picks a file.
+    preloadViewer();
 
-
-export default function OpenFile({ setUploadedFile, setFileName, setFileType, setNewPdf }) {
-    setNewPdf(false);
     const input = document.createElement("input");
 
     input.type = "file";
@@ -20,8 +20,6 @@ export default function OpenFile({ setUploadedFile, setFileName, setFileType, se
             setUploadedFile(file);
             setFileName(fileName);
             setFileType(fileType);
-
-            console.log("this is the opened file",file);
         }
     };
 

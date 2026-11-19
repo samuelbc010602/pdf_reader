@@ -1,74 +1,156 @@
 
-import { useContext, useEffect, useRef, useState } from "react";
-import { DocSpecsContext } from "@/App";
-import PdfViewer from "./pdf_editors/pdfViewer";
-import PdfEditor from "./pdf_editors/pdfEditor";
+import { lazy, Suspense, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { DocFileContext, DocActionsContext } from "@/contexts";
+import {
+  loadViewer,
+  loadEditor,
+  preloadViewer,
+  preloadEditor,
+} from "./pdf_editors/loaders";
+
+// The viewer (EmbedPDF) and editor (pdfme) are large: load on demand.
+const PdfViewer = lazy(loadViewer);
+const PdfEditor = lazy(loadEditor);
+
+function DocumentLoading() {
+  return (
+    <div className="document-loading" role="status" aria-live="polite">
+      <span className="document-loading__spinner" />
+    </div>
+  );
+}
 import OpenFile from "../toolbar/fileDropDown/openFile";
 import "./document.css";
-import {
-  DEV_MODE,
-  DEV_USER,
-  DEV_INITIAL_STATE,
-} from "@/config/devConfig";
+import { DEV_MODE } from "@/config/devConfig";
+import { useI18n } from "@/i18n";
+import { AlertTriangle } from "lucide-react";
 
 export default function CustomDocument() {
-  const {
-    uploadedFile,
-    setUploadedFile,
-    fileType,
-    setFileType,
-    fileName,
-    setFileName,
-    newPdf,
-    setNewPdf,
-  } = useContext(DocSpecsContext);
+  const { t } = useI18n();
+  const { uploadedFile, fileType, fileName, newPdf } = useContext(DocFileContext);
+  const { setUploadedFile, setFileType, setFileName, setNewPdf } =
+    useContext(DocActionsContext);
 
-  const [pdfUrl, setPdfUrl] = useState(null);
+  // The document actually being displayed. `uploadedFile` in context is only
+  // a *request* to open something; it becomes `currentFile` once accepted.
   const [currentFile, setCurrentFile] = useState(null);
-  const [showStartscreen,setShowStartScreen] = useState(true);
-
-  // Metadata for the document currently being displayed.
+  const [pdfUrl, setPdfUrl] = useState(null);
   const [activeFileType, setActiveFileType] = useState(fileType);
   const [activeFileName, setActiveFileName] = useState(fileName);
 
-  const [showOverwriteConfirm, setShowOverwriteConfirm] = useState(false);
+  // Bumped to remount a fresh pdfme editor; optional PDF to start from.
+  const [editorKey, setEditorKey] = useState(0);
+  const [editorInitialPdf, setEditorInitialPdf] = useState(null);
+  // Or a pdfme template from the Templates gallery: { template, name }.
+  const [editorInitialTemplate, setEditorInitialTemplate] = useState(null);
+
+  // Pending destructive action awaiting confirmation:
+  //   { type: "new" } | { type: "open", file, fileType, fileName }
+  //   | { type: "edit", file }   (open a PDF in the pdfme editor)
+  //   | { type: "template", template, name }   (Templates gallery)
   const [pendingAction, setPendingAction] = useState(null);
 
-  // Keep a newly selected file separate until the user confirms.
-  const stagedFile = useRef(null);
+  // The active viewer/editor registers a function reporting unsaved changes.
+  const dirtyCheckRef = useRef(() => false);
+  const registerDirtyCheck = useCallback((fn) => {
+    dirtyCheckRef.current = fn;
+    return () => {
+      if (dirtyCheckRef.current === fn) dirtyCheckRef.current = () => false;
+    };
+  }, []);
 
-  // Handle a file selected through the existing Open functionality.
-  useEffect(() => {
-    if (!uploadedFile || uploadedFile === currentFile) return;
+  const hasActiveDocument = Boolean(currentFile) || newPdf;
 
-    // If nothing is open, open the file immediately.
-    if (!currentFile && !newPdf) {
-      setCurrentFile(uploadedFile);
-      setActiveFileType(fileType);
-      setActiveFileName(fileName);
-      setNewPdf(false);
-      return;
+  // ------------------------------------------------------------------
+  // Apply actions (no questions asked)
+  // ------------------------------------------------------------------
+
+  const applyAction = useCallback((action) => {
+    if (action.type === "new" || action.type === "edit" || action.type === "template") {
+      setCurrentFile(null);
+      setUploadedFile(null);
+      setEditorInitialPdf(action.type === "edit" ? action.file : null);
+      setEditorInitialTemplate(
+        action.type === "template" ? { template: action.template, name: action.name } : null
+      );
+      setEditorKey((key) => key + 1);
+      setNewPdf(true);
     }
 
-    // A document or editor session is already active.
-    stagedFile.current = {
+    if (action.type === "open") {
+      // Keep the shared context in sync (e.g. when opened from a tool).
+      setUploadedFile(action.file);
+      setFileName(action.fileName);
+      setFileType(action.fileType);
+
+      setCurrentFile(action.file);
+      setActiveFileType(action.fileType);
+      setActiveFileName(action.fileName);
+      setNewPdf(false);
+    }
+  }, [setUploadedFile, setFileName, setFileType, setNewPdf]);
+
+  // Ask for confirmation only when there is something to lose.
+  const requestAction = useCallback((action) => {
+    if (hasActiveDocument && dirtyCheckRef.current()) {
+      setPendingAction(action);
+      return;
+    }
+    applyAction(action);
+  }, [hasActiveDocument, applyAction]);
+
+  // ------------------------------------------------------------------
+  // Requests coming from the toolbar / tools
+  // ------------------------------------------------------------------
+
+  // A file was chosen (Open, or produced by a tool such as Merge / OCR).
+  useEffect(() => {
+    if (!uploadedFile || uploadedFile === currentFile) return;
+    if (pendingAction) return;
+
+    requestAction({
+      type: "open",
       file: uploadedFile,
       fileType,
       fileName,
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [uploadedFile]);
+
+  // "New" from the toolbar.
+  useEffect(() => {
+    const onRequestNew = () => requestAction({ type: "new" });
+    window.addEventListener("document:request-new", onRequestNew);
+    return () => window.removeEventListener("document:request-new", onRequestNew);
+  }, [requestAction]);
+
+  // Open a file produced by a tool: detail = { file, target: "viewer" | "editor" }.
+  useEffect(() => {
+    const onRequestOpen = (event) => {
+      const { file, target } = event.detail ?? {};
+      if (!file) return;
+      requestAction(
+        target === "editor"
+          ? { type: "edit", file, fileName: file.name }
+          : { type: "open", file, fileType: "pdf", fileName: file.name }
+      );
     };
+    window.addEventListener("document:request-open", onRequestOpen);
+    return () => window.removeEventListener("document:request-open", onRequestOpen);
+  }, [requestAction]);
 
-    setPendingAction({ type: "open" });
-    setShowOverwriteConfirm(true);
-  }, [
-    uploadedFile,
-    currentFile,
-    newPdf,
-    fileType,
-    fileName,
-    setNewPdf,
-  ]);
+  // A template picked in the Templates gallery: detail = { template, name }.
+  useEffect(() => {
+    const onRequestTemplate = (event) => {
+      const { template, name } = event.detail ?? {};
+      if (!template) return;
+      requestAction({ type: "template", template, name });
+    };
+    window.addEventListener("document:request-template", onRequestTemplate);
+    return () => window.removeEventListener("document:request-template", onRequestTemplate);
+  }, [requestAction]);
 
-  // Create a URL for the active PDF only.
+  // Object URL for the active PDF.
   useEffect(() => {
     if (!currentFile || activeFileType !== "pdf") {
       setPdfUrl(null);
@@ -81,139 +163,104 @@ export default function CustomDocument() {
     return () => URL.revokeObjectURL(url);
   }, [currentFile, activeFileType]);
 
-  // Request to create a new PDF.
-  function requestNew() {
-    if (currentFile || newPdf) {
-      setPendingAction({ type: "new" });
-      setShowOverwriteConfirm(true);
-      return;
-    }
-  
-    setCurrentFile(null);
-    setUploadedFile(null);
-    setNewPdf(true);
-  }
-
+  // Development: load a sample PDF once on mount.
   useEffect(() => {
-    if (uploadedFile || newPdf){
-      setShowStartScreen(false);
-      return;
-    }
+    if (!DEV_MODE) return;
 
-  },[uploadedFile,newPdf]);
+    (async () => {
+      try {
+        const response = await fetch("/mangler_underskrift.pdf");
+        if (!response.ok) throw new Error("Could not load development PDF");
 
-  // Request to open a file using the existing OpenFile helper.
+        const file = new File(
+          [await response.blob()],
+          "mangler_underskrift.pdf",
+          { type: "application/pdf" }
+        );
+
+        setFileName(file.name);
+        setFileType("pdf");
+        setUploadedFile(file);
+        applyAction({
+          type: "open",
+          file,
+          fileType: "pdf",
+          fileName: file.name,
+        });
+      } catch (error) {
+        console.error("Error loading development PDF:", error);
+      }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // ------------------------------------------------------------------
+  // Start screen buttons
+  // ------------------------------------------------------------------
+
+  function requestNew() {
+    requestAction({ type: "new" });
+  }
+
   function requestOpen() {
-    OpenFile({
-      setUploadedFile,
-      setFileName,
-      setFileType,
-      setNewPdf,
-    });
+    // Download the viewer while the file picker is open.
+    preloadViewer();
+    OpenFile({ setUploadedFile, setFileName, setFileType });
   }
 
-  // The user confirms the destructive action.
+  // ------------------------------------------------------------------
+  // Confirmation dialog
+  // ------------------------------------------------------------------
+
   function handleOverwrite() {
-    if (pendingAction?.type === "new") {
-      // Discard the active document and switch to a blank editor.
-      stagedFile.current = null;
-      setCurrentFile(null);
-      setUploadedFile(null);
-      setNewPdf(true);
-    }
-
-    if (pendingAction?.type === "open" && stagedFile.current) {
-      // Replace the current document with the staged file.
-      const nextFile = stagedFile.current;
-
-      setCurrentFile(nextFile.file);
-      setActiveFileType(nextFile.fileType);
-      setActiveFileName(nextFile.fileName);
-
-      setNewPdf(false);
-      stagedFile.current = null;
-    }
-
+    const action = pendingAction;
     setPendingAction(null);
-    setShowOverwriteConfirm(false);
+    if (action) applyAction(action);
   }
 
-  // The user cancels. Restore the active document's context values.
+  // Keep the current document and restore the context to match it.
   function handleCancelOverwrite() {
-    const activeFile = currentFile;
-
-    setUploadedFile(activeFile);
+    setPendingAction(null);
+    setUploadedFile(currentFile);
     setFileType(activeFileType);
     setFileName(activeFileName);
-
-    stagedFile.current = null;
-    setPendingAction(null);
-    setShowOverwriteConfirm(false);
   }
 
-  useEffect(() => {
-    const loadPdf = async () => {
-      if (DEV_MODE) {
-        setNewPdf(false);
-
-        try {
-          const response = await fetch("/mangler_underskrift.pdf");
-  
-          if (!response.ok) {
-            throw new Error("Could not load development PDF");
-          }
-  
-          const blob = await response.blob();
-  
-          const file = new File(
-            [blob],
-            "mangler_underskrift.pdf",
-            { type: "application/pdf" }
-          );
-
-          
-          const url = URL.createObjectURL(file);
-          setShowOverwriteConfirm(false);
-          setUploadedFile(file);
-          setPdfUrl(url);
-  
-        } catch (error) {
-          console.error("Error loading development PDF:", error);
-        }
-  
-        return;
-      }
-  
-      // Your existing production/current-file logic
-      if (currentFile) {
-        const url = URL.createObjectURL(currentFile);
-        setPdfUrl(url);
-      }
-    };
-    
-    loadPdf();
-  }, [currentFile]);
+  const showOverwriteConfirm = pendingAction !== null;
+  const showStartscreen = !pdfUrl && !newPdf && !currentFile;
 
   const confirmationMessage =
     pendingAction?.type === "new"
-      ? "Are you sure you want to create a new PDF? Your current document and any changes will be lost."
-      : "Are you sure you want to open another document? Your current document and any changes will be lost.";
+      ? t("You have unsaved changes. Create a new PDF anyway? Your current changes will be lost.")
+      : t("You have unsaved changes. Open {name} anyway? Your current changes will be lost.", {
+          name: pendingAction?.fileName ?? pendingAction?.name ?? t("another document"),
+        });
 
   return (
     <>
       <div className="document-app">
         <div className="document-viewer">
+        <Suspense fallback={<DocumentLoading />}>
         {pdfUrl && !newPdf && (
             <PdfViewer
               key={pdfUrl}
-              config={{ src: pdfUrl }}
+              config={{ src: pdfUrl, fileName: activeFileName }}
               style={{ width: "100%", height: "100%" }}
+              registerDirtyCheck={registerDirtyCheck}
             />
         )}
 
-          {newPdf && <PdfEditor key="new-pdf-editor" />}
+          {newPdf && (
+            <PdfEditor
+              key={`new-pdf-editor-${editorKey}`}
+              registerDirtyCheck={registerDirtyCheck}
+              initialPdf={editorInitialPdf}
+              initialTemplate={editorInitialTemplate}
+            />
+          )}
+        </Suspense>
 
-          {!pdfUrl && !newPdf && showStartscreen == true && (
+          {!pdfUrl && !newPdf && showStartscreen && (
             <div className="pdf-empty-state">
               <div className="pdf-empty-icon">
                 <svg
@@ -233,28 +280,31 @@ export default function CustomDocument() {
               </div>
 
               <h4>
-                To get started, make a new PDF or open an existing PDF file.
+                {t("To get started, make a new PDF or open an existing PDF file.")}
               </h4>
 
               <div className="pdf-empty-actions">
                 <button
                   className="pdf-empty-primary"
                   onClick={requestNew}
+                  onPointerEnter={preloadEditor}
+                  onFocus={preloadEditor}
                 >
-                  <span>＋</span> New
+                  <span>＋</span> {t("New")}
                 </button>
 
                 <button
                   className="pdf-empty-secondary"
                   onClick={requestOpen}
+                  onPointerEnter={preloadViewer}
+                  onFocus={preloadViewer}
                 >
-                  Open
+                  {t("Open")}
                 </button>
               </div>
 
               <span className="pdf-empty-hint">
-                Create a document from scratch or continue working on an
-                existing file.
+                {t("Create a document from scratch or continue working on an existing file.")}
               </span>
             </div>
           )}
@@ -262,24 +312,47 @@ export default function CustomDocument() {
       </div>
 
       {showOverwriteConfirm && (
-        <div className="overwrite-overlay">
+        <div
+          className="overwrite-overlay"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) handleCancelOverwrite();
+          }}
+        >
           <div
             className="overwrite-dialog"
-            role="dialog"
+            role="alertdialog"
             aria-modal="true"
             aria-labelledby="overwrite-title"
+            aria-describedby="overwrite-message"
+            onKeyDown={(event) => {
+              if (event.key === "Escape") handleCancelOverwrite();
+            }}
           >
-            <h3 id="overwrite-title">Discard current changes?</h3>
+            <div className="overwrite-icon" aria-hidden="true">
+              <AlertTriangle size={22} strokeWidth={2} />
+            </div>
 
-            <p>{confirmationMessage}</p>
+            <h3 id="overwrite-title">{t("Discard current changes?")}</h3>
+
+            <p id="overwrite-message">{confirmationMessage}</p>
 
             <div className="overwrite-actions">
-              <button onClick={handleOverwrite}>
-                Continue
+              {/* Cancel is focused so Enter / Escape never lose work. */}
+              <button
+                type="button"
+                className="overwrite-button overwrite-button--secondary"
+                onClick={handleCancelOverwrite}
+                autoFocus
+              >
+                {t("Cancel")}
               </button>
 
-              <button onClick={handleCancelOverwrite}>
-                Cancel
+              <button
+                type="button"
+                className="overwrite-button overwrite-button--danger"
+                onClick={handleOverwrite}
+              >
+                {t("Discard changes")}
               </button>
             </div>
           </div>

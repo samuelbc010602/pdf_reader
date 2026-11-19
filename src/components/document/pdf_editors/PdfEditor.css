@@ -105,10 +105,79 @@
     font-size: 12px;
   }
   
+  .pdf-editor__body {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
   .pdf-editor__designer {
     flex: 1;
     min-height: 0;
     overflow: auto;
+  }
+
+  /* Room under the field buttons for "More fields" (scrolls when long). */
+  .pdf-editor .pdfme-designer-left-sidebar {
+    box-sizing: border-box;
+    padding-bottom: 72px;
+  }
+
+  /* "More / Fewer fields": pinned to the bottom of pdfme's left sidebar
+     (leftSidebarWidth = 65px in pdfEditor.jsx). */
+  .pdf-editor__more-fields {
+    position: absolute;
+    left: 7px;
+    bottom: 12px;
+    z-index: 2;
+    width: 51px;
+    padding: 6px 0 5px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    border: 1px dashed #a7b4c6;
+    border-radius: 8px;
+    background: #ffffff;
+    color: #475569;
+    font: inherit;
+    cursor: pointer;
+    transition: background 0.15s, border-color 0.15s, color 0.15s;
+  }
+
+  .pdf-editor__more-fields:hover:not(:disabled) {
+    border-color: #10b981;
+    color: #047857;
+    background: #ecfdf5;
+  }
+
+  .pdf-editor__more-fields:focus-visible {
+    outline: 2px solid #10b981;
+    outline-offset: 2px;
+  }
+
+  .pdf-editor__more-fields.is-open {
+    border-style: solid;
+    border-color: #d1d5db;
+  }
+
+  .pdf-editor__more-fields:disabled {
+    cursor: progress;
+    opacity: 0.7;
+  }
+
+  .pdf-editor__more-fields-icon {
+    font-size: 17px;
+    font-weight: 600;
+    line-height: 1;
+  }
+
+  .pdf-editor__more-fields-label {
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.2px;
   }
   
   /* Ensure the embedded designer can occupy the available space. */
@@ -123,7 +192,6 @@
     align-items: center;
     justify-content: center;
     background: rgba(0, 0, 0, 0.45);
-    backdrop-filter: blur(3px);
   }
   
   .pdf-message-popup {
@@ -133,7 +201,6 @@
     border-radius: 14px;
     box-shadow: 0 12px 40px rgba(0, 0, 0, 0.2);
     text-align: center;
-    animation: pdf-popup-appear 0.2s ease-out;
   }
   
   .pdf-message-popup__icon {

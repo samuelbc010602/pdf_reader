@@ -9,7 +9,9 @@ import uuid
 from flask import request, jsonify, current_app
 from werkzeug.utils import secure_filename
 from celery_app import celery
+from flask_login import current_user
 from signing_service.branches import send_contract_task
+from mail_i18n import normalize_language
 
 signature_bp = Blueprint("signature", __name__)
 
@@ -69,6 +71,42 @@ def send_contract():
         in ("true", "1", "yes")
     )
 
+    # Automatic reminders to signers + mails to the sender (completed/declined).
+    reminders_enabled = request.form.get("reminders_enabled", "true").lower() == "true"
+    try:
+        reminder_interval_days = min(max(int(request.form.get("reminder_interval_days", 3)), 1), 14)
+    except (TypeError, ValueError):
+        reminder_interval_days = 3
+    notify_sender = request.form.get("notify_sender", "true").lower() == "true"
+
+    # Where the app runs (links in mails to the sender).
+    app_base_url = (
+        current_app.config.get("FRONTEND_BASE_URL")
+        or request.headers.get("Origin")
+        or request.host_url
+    ).rstrip("/")
+
+    # Senders without an account get a link to a single-contract dashboard.
+    guest_access = request.form.get("guest_access", "").lower() == "true"
+    guest_access_email = None
+
+    if guest_access:
+        guest_access_email = (request.form.get("sender_email") or mail or "").strip()
+
+        if not guest_access_email:
+            return jsonify({
+                "error": "An email address is required to receive the contract link."
+            }), 400
+
+    # Mails for this contract use the sender's site language: the saved
+    # profile language when logged in, otherwise what the page showed.
+    if current_user.is_authenticated:
+        language = normalize_language(getattr(current_user, "language", None))
+        user_id = current_user.user_id
+    else:
+        language = normalize_language(request.form.get("language"))
+        user_id = None
+
     # Save PDF to persistent storage
     upload_dir = current_app.config.get(
         "SIGNING_UPLOAD_DIR",
@@ -97,7 +135,14 @@ def send_contract():
         waitForPdfApproval,
         llm_signing_prompt,
         llm_check,
-        sanity_check
+        sanity_check,
+        guest_access_email=guest_access_email,
+        app_base_url=app_base_url,
+        language=language,
+        user_id=user_id,
+        reminders_enabled=reminders_enabled,
+        reminder_interval_days=reminder_interval_days,
+        notify_sender=notify_sender,
     )
 
     return jsonify({

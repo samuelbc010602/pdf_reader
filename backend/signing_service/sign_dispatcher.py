@@ -7,7 +7,7 @@ from api_handlers.gmail_handle import *
 from api_handlers.signits_handle import *
 from mcp_server.llm_wrapper import *
 
-from signing_service.branches import _handle_awaiting_email_stage, _handle_awaiting_user_confirmation_stage, _handle_awaiting_eid_approval_stage
+from signing_service.branches import _handle_awaiting_email_stage, _handle_awaiting_user_confirmation_stage, _handle_awaiting_eid_approval_stage, notify_sender_of
 from signing_service.utils import conv_bool,utc_now
 from config import *
 
@@ -60,16 +60,43 @@ def check_signer(signer_id):
 
   return {"status": current_status}
 
+def _record_direct_signatures(contract_id, signits_contract):
+    try:
+        for signer_id, mail, _status, signed_at in get_contract_signer_mails(contract_id):
+            if signed_at:
+                continue
+            signed = signits_signer_signed_at(signits_contract, mail)
+            if signed:
+                update_signer(signer_id, signed_at=signed)
+    except Exception as exc:
+        # Display only: never let this break the status poll.
+        print(f"[WARN] Could not record signer times for contract {contract_id}: {exc}", flush=True)
+
+
 @celery.task(
     name="signing.check_contract"
 )
 def check_contract(check_id):
     #print("check_contract with",check_id)
     signits_contract_id = get_id_from_contract(check_id)
-    status = check_signits_status(signits_contract_id)["status"]
+    signits_contract = check_signits_status(signits_contract_id)
+    status = signits_contract["status"]
     update_contract(
        check_id,status=status
     )
+
+    # Record who has signed so far, so the dashboard can show each signer
+    # (the signer rows themselves stay 'queued' in the direct flow).
+    _record_direct_signatures(check_id, signits_contract)
+
+    # Direct (one Signits contract for everyone): tell the sender.
+    if status == "signed":
+      # Stored as "completed" like the per-signer flow (also ends polling).
+      update_contract(check_id, status="completed")
+      notify_sender_of(check_id, "completed")
+    elif status == "declined":
+      notify_sender_of(check_id, "declined")
+
     return {
         "status":"completed" if status == "signed" else status
     }
@@ -112,5 +139,11 @@ celery.conf.beat_schedule = {
     "dispatch-due-signers-every-10-seconds": {
         "task": "signing.dispatch_due_signers",
         "schedule": 10.0
+    },
+
+    # Automatic reminders (signing.send_due_reminders in branches.py).
+    "send-due-reminders-every-minute": {
+        "task": "signing.send_due_reminders",
+        "schedule": 60.0
     },
 }

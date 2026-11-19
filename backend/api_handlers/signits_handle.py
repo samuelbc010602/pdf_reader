@@ -37,8 +37,15 @@ def send_to_signits(
     signer_name,
     signer_mail,
     pdf_path,
-    title
-):    
+    title,
+    send_email=True,
+    return_signers=False,
+):
+    """
+    Create a Signits contract. With send_email=False Signits does not mail
+    the signers (we send the sign_url ourselves). With return_signers=True
+    returns (contract_id, signers) where signers include "sign_url".
+    """
 
     if not SIGNITS_API_KEY:
         raise RuntimeError("SIGNITS_API_KEY is not set.")
@@ -61,7 +68,7 @@ def send_to_signits(
 
         "sign_method": sign_method,
 
-        "send_email": True,
+        "send_email": bool(send_email),
 
         "signers": (
             [
@@ -79,8 +86,11 @@ def send_to_signits(
         )
     }
     
-    print("sending contract to signits with payload")
-    print("payload",payload)
+    print(
+        "sending contract to signits:",
+        {k: v for k, v in payload.items() if k != "pdf_base64"},
+        flush=True,
+    )
 
     response = requests.post(
         url,
@@ -106,7 +116,37 @@ def send_to_signits(
         flush=True
     )
 
+    if return_signers:
+        return str(signits_contract_id), result["contract"].get("signers", [])
+
     return str(signits_contract_id)
+
+
+def resend_signits_invitation(signits_contract_id):
+    """Ask Signits to (re)send the signing email to everyone who has not signed."""
+    if not SIGNITS_API_KEY:
+        raise RuntimeError("SIGNITS_API_KEY is not set.")
+
+    response = requests.post(
+        f"{SIGNITS_BASE_URL}/api/v1/contracts/{signits_contract_id}/send",
+        headers={
+            "Authorization": f"Bearer {SIGNITS_API_KEY}",
+            "Content-Type": "application/json",
+        },
+        json={},
+        timeout=30,
+    )
+    response.raise_for_status()
+    return response.json()
+
+
+def find_sign_url(signers, signer_mail):
+    """sign_url for signer_mail in a Signits signer list (or the only signer)."""
+    signers = signers or []
+    for signer in signers:
+        if str(signer.get("email", "")).lower() == str(signer_mail).lower():
+            return signer.get("sign_url")
+    return signers[0].get("sign_url") if len(signers) == 1 else None
 
 
 def check_signits_status(signits_contract_id):
@@ -174,3 +214,45 @@ def download_signits_pdf(contract_id, reference):
     )
 
     return str(output_path)
+
+# Signits returns naive local timestamps ("2026-11-18 17:45:07").
+SIGNITS_TIMEZONE = "Europe/Copenhagen"
+
+
+def parse_signits_time(value):
+    """Parse a Signits timestamp into an aware datetime (None if missing)."""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    if not value:
+        return None
+
+    try:
+        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=ZoneInfo(SIGNITS_TIMEZONE))
+
+    return parsed
+
+
+def signits_signer_signed_at(signits_contract, signer_mail=None):
+    """
+    When the signer approved with MitID, from a check_signits_status() result.
+    Matches on email; with a single signer, uses that one.
+    """
+    signers = signits_contract.get("signers") or []
+
+    match = None
+    if signer_mail:
+        match = next(
+            (s for s in signers
+             if str(s.get("email", "")).lower() == signer_mail.lower()),
+            None,
+        )
+    if match is None and len(signers) == 1:
+        match = signers[0]
+
+    return parse_signits_time(match.get("signed_at")) if match else None
