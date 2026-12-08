@@ -7,6 +7,7 @@ from email.utils import parseaddr
 import requests
 
 from mail_i18n import mail_text, retry_reason_text
+from document_store import load_pdf
 
 from google.auth.transport.requests import Request
 from google.oauth2.credentials import Credentials
@@ -40,19 +41,12 @@ SIGNITS_MAX_WAIT_SECONDS = 30 * 60
 POLL_INTERVAL = 10
 MAX_WAIT_SECONDS = 30 * 60
 
-# Flask configuration
-SQLALCHEMY_DATABASE_URI = "sqlite:///app.db"
-SQLALCHEMY_TRACK_MODIFICATIONS = False
+SIGNITS_BASE_URL = os.getenv("SIGNITS_BASE_URL", "https://sign.signits.dk")
+# Overridable so a test setup can capture mails locally instead of sending them.
+BREVO_API_URL = os.getenv("BREVO_API_URL", "https://api.brevo.com/v3/smtp/email")
 
-SESSION_COOKIE_HTTPONLY = True
-SESSION_COOKIE_SECURE = True
-SESSION_COOKIE_SAMESITE = "Lax"
-PERMANENT_SESSION_LIFETIME = 60 * 60 * 8
-
-SIGNITS_BASE_URL = "https://sign.signits.dk"
-
-SENDER_NAME = "Samuel Cadell"
-SENDER_EMAIL = "samuelcadell1@gmail.com"
+# One place for the sender (config.py, SENDER_NAME / SENDER_EMAIL env vars).
+from config import SENDER_NAME, SENDER_EMAIL
 
 GOOGLE_ACCOUNT_EMAIL = "samuelcadell1@gmail.com"
 
@@ -61,21 +55,9 @@ BASE_DIR = Path(__file__).resolve().parent
 CREDENTIALS_FILE = BASE_DIR / "credentials.json"
 TOKEN_FILE = BASE_DIR / "token.json"
 
-RECEIVED_DIR = BASE_DIR / "received_emails"
-SIGNED_DIR = BASE_DIR / "signed_emails"
-
-RECEIVED_DIR.mkdir(parents=True, exist_ok=True)
-SIGNED_DIR.mkdir(parents=True, exist_ok=True)
-
-def read_pdf(pdf_path):
-
-    with open(pdf_path, "rb") as f:
-        pdf_bytes = f.read()
-
-    if not pdf_bytes.startswith(b"%PDF-"):
-        raise ValueError("Invalid PDF file.")
-
-    return pdf_bytes
+def read_pdf(pdf_ref):
+    """PDF bytes from a document reference ("doc:<id>") or a legacy path."""
+    return load_pdf(pdf_ref)
 
 
 def safe_filename(value):
@@ -225,7 +207,7 @@ def send_pdf_for_signing(
     }
 
     response = requests.post(
-        "https://api.brevo.com/v3/smtp/email",
+        BREVO_API_URL,
 
         headers={
             "api-key": BREVO_API_KEY,
@@ -251,6 +233,87 @@ def send_pdf_for_signing(
         flush=True
     )
 
+    return subject
+
+
+# --------------------------------------------------
+# SIGNING PAGE LINK (no attachment)
+# --------------------------------------------------
+
+def send_signing_link(
+    sign_link,
+    title,
+    sender_name,
+    signer_name,
+    signer_email,
+    reminder=False,
+    password_required=False,
+    language="en",
+):
+    """
+    Invite a signer to the signing page. The PDF is never attached: the
+    signer opens it on the page (it stays encrypted in our database), so
+    the mail service never holds a copy of the contract.
+    """
+    if not BREVO_API_KEY:
+        raise RuntimeError("BREVO_API_KEY is not set.")
+
+    def text(key, **values):
+        return mail_text(language, key, **values)
+
+    # A password-protected document's title may itself be confidential:
+    # the signing page hides it until unlocked, so the mail does too.
+    if password_required:
+        subject = text("link_subject_private", sender=sender_name or "")
+    else:
+        subject = text("link_subject", title=title)
+    if reminder:
+        subject = text("reminder_subject_prefix") + subject
+
+    greeting = text("greeting", name=signer_name or "")
+    paragraphs = [
+        text(
+            ("link_reminder_body_private" if reminder else "link_body_private")
+            if password_required
+            else ("link_reminder_body" if reminder else "link_body"),
+            sender=sender_name or "", title=title,
+        ),
+        text("link_steps"),
+    ]
+    if password_required:
+        paragraphs.append(text("link_password_note", sender=sender_name or ""))
+    paragraphs.append(text("link_private"))
+
+    # Signers are not our users: tell them who processes their data and
+    # where the privacy policy is (GDPR art. 14). Same site as the link.
+    privacy_url = sign_link.split("/sign/")[0] + "/privacy"
+    privacy_note = text("privacy_note", sender=sender_name or "", url=privacy_url)
+
+    button_label = text("link_button")
+
+    payload = {
+        "sender": {"name": SENDER_NAME, "email": SENDER_EMAIL},
+        "to": [{"email": signer_email}],
+        "subject": subject,
+        "textContent": "\n\n".join(
+            [greeting, *paragraphs, f"{button_label}: {sign_link}", text("regards"), privacy_note]
+        ),
+        "htmlContent": _html_mail(
+            [greeting, *paragraphs],
+            regards_html=text("regards_html"),
+            button=(button_label, sign_link),
+            footer=privacy_note,
+        ),
+    }
+
+    response = requests.post(
+        BREVO_API_URL,
+        headers={"api-key": BREVO_API_KEY, "Content-Type": "application/json"},
+        json=payload,
+        timeout=30,
+    )
+    response.raise_for_status()
+    print(f"Signing link sent to {signer_email}", flush=True)
     return subject
 
 
@@ -281,6 +344,7 @@ def send_mitid_invitation(signer_email, signer_name, title, sign_url, language="
             f"{text('mitid_thanks', title=title)}\n\n"
             f"{text('mitid_confirm')}\n"
             f"{sign_url}\n\n"
+            f"{text('mitid_same_link')}\n\n"
             f"{text('regards')}"
         ),
         "htmlContent": (
@@ -288,12 +352,13 @@ def send_mitid_invitation(signer_email, signer_name, title, sign_url, language="
             f"<p>{text('mitid_thanks_html', title=safe_title)}</p>"
             f"<p>{text('mitid_confirm')}</p>"
             f'<p><a href="{safe_url}">{text("mitid_link")}</a></p>'
+            f"<p>{text('mitid_same_link')}</p>"
             f"<p>{text('regards_html')}</p>"
         ),
     }
 
     response = requests.post(
-        "https://api.brevo.com/v3/smtp/email",
+        BREVO_API_URL,
         headers={"api-key": BREVO_API_KEY, "Content-Type": "application/json"},
         json=payload,
         timeout=30,
@@ -344,7 +409,7 @@ def send_contract_access_link(recipient_email, recipient_name, title, link, lang
     }
 
     response = requests.post(
-        "https://api.brevo.com/v3/smtp/email",
+        BREVO_API_URL,
         headers={"api-key": BREVO_API_KEY, "Content-Type": "application/json"},
         json=payload,
         timeout=30,
@@ -391,13 +456,11 @@ def download_pdf_attachment(
     service,
     message_id,
     attachment_part,
-    reference
 ):
-
-    filename = attachment_part.get(
-        "filename",
-        "returned_document.pdf"
-    )
+    """
+    PDF bytes of a Gmail attachment, or None if it is not a PDF. Nothing is
+    written to disk: the caller stores accepted replies encrypted in the DB.
+    """
 
     body = attachment_part.get("body", {})
 
@@ -426,21 +489,7 @@ def download_pdf_attachment(
     if not pdf_bytes.startswith(b"%PDF-"):
         return None
 
-    safe_reference = safe_filename(reference)
-    safe_original_filename = safe_filename(
-        Path(filename).name
-    )
-
-    output_path = (
-        RECEIVED_DIR /
-        f"received_{safe_reference}_{message_id}_{safe_original_filename}"
-    )
-
-    # Avoid overwriting an existing file.
-    with open(output_path, "wb") as f:
-        f.write(pdf_bytes)
-
-    return output_path
+    return pdf_bytes
 
 
 # --------------------------------------------------
@@ -459,7 +508,7 @@ def check_for_signed_pdf(
         reference (str): The reference to look for in the subject.
         retries (int): The number of retries (e.g., 0 for the first PDF, 1 for the second, etc.).
     Returns:
-        tuple: (pdf_path, message_id) if the required number of PDFs is found, otherwise (None, None).
+        tuple: (pdf_bytes, message_id) if the required number of PDFs is found, otherwise (None, None).
     """
     service = get_gmail_service()
 
@@ -537,20 +586,19 @@ def check_for_signed_pdf(
     _, message_id, pdf_parts = valid_replies[-1]
 
     for pdf_part in pdf_parts:
-        received_path = download_pdf_attachment(
+        pdf_bytes = download_pdf_attachment(
             service,
             message_id,
             pdf_part,
-            reference
         )
 
-        if received_path:
+        if pdf_bytes:
             print(
                 f"Signed PDF received for {reference} "
                 f"(reply {len(valid_replies)}, retries={retries})",
                 flush=True
             )
-            return str(received_path), message_id
+            return pdf_bytes, message_id
 
     return None, None
 
@@ -579,7 +627,7 @@ def get_message_received_at(message_id):
 # HTML MAIL HELPER
 # --------------------------------------------------
 
-def _html_mail(paragraphs, regards_html="", button=None):
+def _html_mail(paragraphs, regards_html="", button=None, footer=""):
     """
     Simple, mobile-friendly HTML mail: one column, readable font size and an
     optional full-width button. `paragraphs` are plain text (escaped here);
@@ -605,12 +653,56 @@ def _html_mail(paragraphs, regards_html="", button=None):
     if regards_html:
         blocks += f'<p style="margin:18px 0 0;">{regards_html}</p>'
 
+    if footer:
+        blocks += (
+            '<p style="margin:26px 0 0;font-size:12px;line-height:1.5;color:#64748b;">'
+            f"{html.escape(footer)}</p>"
+        )
+
     return (
         '<div style="max-width:560px;margin:0 auto;padding:8px 4px;'
         "font-family:-apple-system,'Segoe UI',Roboto,Arial,sans-serif;"
         'font-size:16px;line-height:1.55;color:#1e293b;">'
         f"{blocks}</div>"
     )
+
+
+# --------------------------------------------------
+# PASSWORD RESET
+# --------------------------------------------------
+
+def send_password_reset(recipient_email, recipient_name, reset_url, language="en"):
+    """Mail a one-time "choose a new password" link (routes/auth_routes.py)."""
+    if not BREVO_API_KEY:
+        raise RuntimeError("BREVO_API_KEY is not set.")
+
+    def text(key, **values):
+        return mail_text(language, key, **values)
+
+    greeting = text("greeting", name=recipient_name or "")
+    paragraphs = [greeting, text("reset_body")]
+    button_label = text("reset_button")
+    payload = {
+        "sender": {"name": SENDER_NAME, "email": SENDER_EMAIL},
+        "to": [{"email": recipient_email}],
+        "subject": text("reset_subject"),
+        "textContent": "\n\n".join(
+            [greeting, text("reset_body"), f"{button_label}: {reset_url}", text("reset_ignore"), text("regards")]
+        ),
+        "htmlContent": _html_mail(
+            paragraphs,
+            regards_html=text("regards_html"),
+            button=(button_label, reset_url),
+            footer=text("reset_ignore"),
+        ),
+    }
+    response = requests.post(
+        BREVO_API_URL,
+        headers={"api-key": BREVO_API_KEY, "Content-Type": "application/json"},
+        json=payload,
+        timeout=30,
+    )
+    response.raise_for_status()
 
 
 # --------------------------------------------------
@@ -644,7 +736,7 @@ def send_sender_notification(recipient_email, recipient_name, subject, paragraph
     }
 
     response = requests.post(
-        "https://api.brevo.com/v3/smtp/email",
+        BREVO_API_URL,
         headers={"api-key": BREVO_API_KEY, "Content-Type": "application/json"},
         json=payload,
         timeout=30,

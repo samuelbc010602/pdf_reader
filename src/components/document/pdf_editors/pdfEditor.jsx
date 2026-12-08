@@ -12,6 +12,7 @@ import {
 } from "./pdfmePlugins";
 
 import "./PdfEditor.css";
+import { BRAND, PDF_CANVAS_BG, PDF_PANEL_BG } from "@/config/theme";
 import { useI18n } from "@/i18n";
 
 
@@ -27,6 +28,32 @@ const loadGenerate = () => import("@pdfme/generator").then((m) => m.generate);
 const COMPACT_SIDEBAR_CSS = `${EXTRA_FIELD_TYPES.map(
   (type) => `.pdf-editor--compact .pdfme-designer-plugin-${type}`
 ).join(",\n")} { display: none; }`;
+
+// pdfme has no icon for the signature field (it shows the word instead).
+const SIGNATURE_ICON = `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17c2.5-4 4.5-6 5.5-5s-2 5 0 5 3.5-4 5.5-3 .5 2.5 2.5 2.5 2.5-1 4-1.5"/><path d="M3 21h18"/></svg>`;
+
+// Left sidebar (field types): icons only, or wider with each field's name.
+const SIDEBAR_WIDTH = { collapsed: 65, expanded: 172 };
+const SIDEBAR_PREF_KEY = "pdf-editor:sidebar-expanded";
+
+const readSidebarPref = () => {
+  try {
+    return localStorage.getItem(SIDEBAR_PREF_KEY) === "1";
+  } catch {
+    return false;
+  }
+};
+
+// Labels next to the icons in the expanded sidebar (pdfme renders the
+// buttons, so the names are added with CSS).
+const sidebarLabelsCss = (t) =>
+  Object.entries(plugins)
+    .map(([label, plugin]) => {
+      const type = plugin.propPanel.defaultSchema.type;
+      const text = t(label).replace(/["\\]/g, "");
+      return `.pdf-editor--expanded .pdfme-designer-plugin-${type}::after { content: "${text}"; }`;
+    })
+    .join("\n");
 
 export default function PdfEditor({ style, registerDirtyCheck, initialPdf, initialTemplate }) {
   const { t } = useI18n();
@@ -46,6 +73,26 @@ export default function PdfEditor({ style, registerDirtyCheck, initialPdf, initi
     usesExtraFields(initialTemplate?.template)
   );
   const [loadingFields, setLoadingFields] = useState(false);
+
+  const [sidebarExpanded, setSidebarExpanded] = useState(readSidebarPref);
+  const sidebarWidth = sidebarExpanded ? SIDEBAR_WIDTH.expanded : SIDEBAR_WIDTH.collapsed;
+
+  const toggleSidebar = useCallback(() => {
+    setSidebarExpanded((expanded) => {
+      const next = !expanded;
+      try {
+        localStorage.setItem(SIDEBAR_PREF_KEY, next ? "1" : "0");
+      } catch {
+        // Private mode / blocked storage: just don't remember it.
+      }
+      return next;
+    });
+  }, []);
+
+  // pdfme lays out the page canvas next to the sidebar, so it needs the width.
+  useEffect(() => {
+    designerRef.current?.updateOptions({ leftSidebarWidth: sidebarWidth });
+  }, [sidebarWidth]);
 
   // Unsaved-changes tracking, used by document.jsx before discarding.
   const dirtyRef = useRef(false);
@@ -73,12 +120,16 @@ export default function PdfEditor({ style, registerDirtyCheck, initialPdf, initi
           zoomLevel: 1,
           maxZoom: 400,
           sidebarOpen: true,
-          leftSidebarWidth: 65,
+          icons: { signature: SIGNATURE_ICON },
+          leftSidebarWidth: readSidebarPref() ? SIDEBAR_WIDTH.expanded : SIDEBAR_WIDTH.collapsed,
           rightSidebarWidth: 400,
           lang: "en",
           theme: {
             token: {
-              colorPrimary: "#10b981",
+              colorPrimary: BRAND.primary,
+              // pdfme paints its sidebars with this; the canvas behind the
+              // pages is set in PdfEditor.css (--pdf-canvas-bg).
+              colorBgLayout: PDF_PANEL_BG,
               borderRadius: 8,
             },
           },
@@ -347,10 +398,19 @@ export default function PdfEditor({ style, registerDirtyCheck, initialPdf, initi
 
   return (
     <div
-      className={`pdf-editor ${showAllFields ? "" : "pdf-editor--compact"}`}
-      style={style}
+      className={[
+        "pdf-editor",
+        showAllFields ? "" : "pdf-editor--compact",
+        sidebarExpanded ? "pdf-editor--expanded" : "",
+      ].filter(Boolean).join(" ")}
+      style={{
+        ...style,
+        "--pdf-sidebar-width": `${sidebarWidth}px`,
+        "--pdf-canvas-bg": PDF_CANVAS_BG,
+      }}
     >
       <style>{COMPACT_SIDEBAR_CSS}</style>
+      <style>{sidebarLabelsCss(t)}</style>
 
       <input
         ref={templateInputRef}
@@ -400,7 +460,21 @@ export default function PdfEditor({ style, registerDirtyCheck, initialPdf, initi
           className="pdf-editor__designer"
         />
 
-        {/* Sits at the bottom of pdfme's left sidebar (65px wide). */}
+        {/* Pinned to the bottom of pdfme's left sidebar. */}
+        <div className="pdf-editor__sidebar-footer">
+        <button
+          type="button"
+          className="pdf-editor__sidebar-toggle"
+          onClick={toggleSidebar}
+          aria-expanded={sidebarExpanded}
+          title={sidebarExpanded ? t("Show icons only") : t("Show field names")}
+        >
+          <span className="pdf-editor__sidebar-toggle-icon" aria-hidden="true">
+            {sidebarExpanded ? "«" : "»"}
+          </span>
+          {sidebarExpanded && <span>{t("Collapse")}</span>}
+        </button>
+
         <button
           type="button"
           data-guide="more-fields"
@@ -417,6 +491,7 @@ export default function PdfEditor({ style, registerDirtyCheck, initialPdf, initi
             {showAllFields ? t("Fewer") : t("More")}
           </span>
         </button>
+        </div>
       </div>
     </div>
   );

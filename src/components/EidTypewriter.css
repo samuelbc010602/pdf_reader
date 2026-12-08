@@ -1,0 +1,55 @@
+/* Own line in the headline; live text and invisible ghost share one grid
+   cell, so the cell is always as big as the longest variant. */
+.eid-typewriter {
+  display: grid;
+}
+
+.eid-typewriter-ghost,
+.eid-typewriter-live {
+  grid-area: 1 / 1;
+}
+
+.eid-typewriter-ghost {
+  visibility: hidden;
+}
+
+.eid-typewriter-word {
+  color: #29774a;
+}
+
+.eid-typewriter-caret {
+  display: inline-block;
+  width: 0.07em;
+  height: 0.9em;
+  margin: 0 0.04em 0 0.06em;
+  border-radius: 1px;
+  background: #29774a;
+  vertical-align: -0.08em;
+  animation: eid-caret-blink 1.05s steps(1) infinite;
+}
+
+/* Solid while typing/erasing, blinking while it rests. */
+.eid-typewriter-caret.is-typing {
+  animation: none;
+}
+
+@keyframes eid-caret-blink {
+  0%, 50% { opacity: 1; }
+  50.01%, 100% { opacity: 0; }
+}
+
+.eid-typewriter-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .eid-typewriter-caret {
+    display: none;
+  }
+}

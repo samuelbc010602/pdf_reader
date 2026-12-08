@@ -9,6 +9,8 @@ export default function OpenFile({ setUploadedFile, setFileName, setFileType }) 
     const input = document.createElement("input");
 
     input.type = "file";
+    // Only PDFs open in the viewer; Word/images go through Tools → convert.
+    input.accept = ".pdf,application/pdf";
 
     input.onchange = (event) => {
         const file = event.target.files[0];

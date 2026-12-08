@@ -38,3 +38,33 @@ backend/tasks/__pycache__/*
 backend/.env
 __pycache__/
 backend/api_handlers/received_emails/
+
+# Legacy local PDF folders (PDFs now live encrypted in Postgres / SIGNITS)
+backend/signed_emails/
+backend/received_emails/
+backend/test_files/
+backend/mcp_server/secure_vault/
+
+# Logs of deploy/start-demo.sh
+.demo-logs/
+# Contains the demo login
+ngrok-policy.yml
+# Demo login (deploy/start-demo.sh)
+.demo-login
+
+# End-to-end test stack (testing/)
+dist-test/
+testing/.test-logs/
+
+# Python bytecode and Celery beat state (machine-specific)
+__pycache__/
+*.pyc
+backend/celerybeat-schedule*
+
+# Server-only data and local Redis dumps
+/backups/
+/secrets/
+dump.rdb
+
+# Generated e2e test outputs
+testing/runs/

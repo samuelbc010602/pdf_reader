@@ -11,22 +11,22 @@
 
 .template-filter {
   padding: 5px 12px;
-  border: 1px solid #e2e8f0;
+  border: 1px solid #dcdccf;
   border-radius: 999px;
-  background: #fff;
-  color: #475569;
+  background: #f5f5f2;
+  color: #29342e;
   font-size: 12.5px;
   cursor: pointer;
   transition: background 0.15s, border-color 0.15s, color 0.15s;
 }
 
 .template-filter:hover {
-  border-color: #a5c8f0;
+  border-color: #8ac2a1;
 }
 
 .template-filter.selected {
-  border-color: #2563eb;
-  background: #2563eb;
+  border-color: #246d42;
+  background: #246d42;
   color: #fff;
 }
 
@@ -42,17 +42,17 @@
   flex-direction: column;
   overflow: hidden;
   padding: 0;
-  border: 1px solid #e5e7eb;
+  border: 1px solid #ebebe3;
   border-radius: 10px;
-  background: #fff;
+  background: #f5f5f2;
   text-align: left;
   cursor: pointer;
   transition: border-color 0.15s, box-shadow 0.15s, transform 0.15s;
 }
 
 .template-card:hover:not(:disabled) {
-  border-color: #93b4f0;
-  box-shadow: 0 8px 22px rgba(37, 99, 235, 0.12);
+  border-color: #67c68f;
+  box-shadow: 0 8px 22px rgba(36, 109, 66, 0.12);
   transform: translateY(-2px);
 }
 
@@ -66,20 +66,20 @@
   place-items: center;
   height: 200px;
   overflow: hidden;
-  border-bottom: 1px solid #eef0f3;
-  background: #f1f5f9;
+  border-bottom: 1px solid #eeeee9;
+  background: #f1f1eb;
 }
 
 .template-card__preview img {
   max-width: 88%;
   max-height: 88%;
   border-radius: 2px;
-  background: #fff;
-  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.15);
+  background: #f5f5f2;
+  box-shadow: 0 2px 8px rgba(11, 20, 14, 0.15);
 }
 
 .template-card__placeholder {
-  color: #94a3b8;
+  color: #5b7466;
 }
 
 .template-card__opening {
@@ -87,8 +87,8 @@
   inset: 0;
   display: grid;
   place-items: center;
-  background: rgba(255, 255, 255, 0.7);
-  color: #2563eb;
+  background: rgba(245, 245, 242, 0.7);
+  color: #246d42;
 }
 
 .template-card__body {
@@ -99,25 +99,173 @@
 }
 
 .template-card__body strong {
-  color: #1e293b;
+  color: #131c17;
   font-size: 13.5px;
 }
 
 .template-card__body small {
-  color: #64748b;
+  color: #39463f;
   font-size: 12px;
   line-height: 1.4;
 }
 
 .template-card__meta {
   margin-top: 4px;
-  color: #94a3b8;
+  color: #5b7466;
   font-size: 11.5px;
 }
 
 .template-credit {
   margin: 16px 0 0;
-  color: #94a3b8;
+  color: #5b7466;
   font-size: 11.5px;
   text-align: center;
+}
+
+/* ---------- "My templates" tab (MyTemplates.jsx) ---------- */
+.template-tabs {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+.template-tab {
+  padding: 8px 14px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--muted-foreground);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.template-tab.selected {
+  border-bottom-color: var(--primary);
+  color: var(--foreground);
+}
+
+.my-templates {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.my-templates__save {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--card);
+}
+
+.my-templates__fields {
+  display: grid;
+  grid-template-columns: 1fr 1.4fr;
+  gap: 12px;
+}
+
+.my-templates__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.my-templates__actions .tool-btn,
+.my-templates__card-actions .tool-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.my-templates__hint {
+  margin: 0;
+  color: var(--muted-foreground);
+  font-size: 13px;
+}
+
+.my-templates__empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 32px 16px;
+  color: var(--muted-foreground);
+  text-align: center;
+}
+
+.my-templates__card {
+  position: relative;
+  padding: 0;
+}
+
+.my-templates__open {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.my-templates__card-actions {
+  display: flex;
+  gap: 4px;
+  padding: 0 10px 10px;
+}
+
+.my-templates__card > .my-templates__card-actions {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--card);
+}
+
+.template-card--editing .template-card__body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.template-card--editing .my-templates__card-actions {
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 0;
+}
+
+.template-card--editing .tool-input[aria-invalid="true"] {
+  border-color: var(--destructive);
+}
+
+.my-templates__edit-error {
+  color: var(--destructive);
+  font-size: 12px;
+}
+
+@media (max-width: 640px) {
+  .my-templates__fields {
+    grid-template-columns: 1fr;
+  }
+}
+
+.my-templates__setup {
+  align-self: flex-start;
+  margin-top: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-foreground);
+  font-size: 11px;
+  font-weight: 600;
 }

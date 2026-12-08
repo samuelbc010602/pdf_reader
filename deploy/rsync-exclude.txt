@@ -1,0 +1,33 @@
+# Not copied to the server (and not deleted there by --delete).
+# First match wins; "+ " lines include. Keep the site's own sample PDFs.
++ /public/**
+/.env
+.env
+.git/
+node_modules/
+dist/
+.DS_Store
+__pycache__/
+# Contracts, Gmail credentials and leftovers from the old file-based flow
+*.pdf
+*.prompt.txt
+token.json
+credentials.json
+secure_vault/
+signed_emails/
+received_emails/
+test_files/
+backend/instance/
+backend/redis-stable/
+backend/redis-stable.tar.gz
+backend/celerybeat-schedule*
+backend/app.db
+test_api/
+# Server-only data: never overwritten or deleted by a deploy.
+/backups/
+/secrets/
+# Local leftovers that must not reach the server.
+dump.rdb
+*.docx
+testing/.test-logs/
+dist-test/

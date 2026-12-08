@@ -1,0 +1,45 @@
+# Web server for the hosted site: HTTPS (automatic Let's Encrypt), the built
+# frontend, /api -> Flask, and the private-link gate (routes/access_gate.py).
+{$SITE_ADDRESS} {
+	encode zstd gzip
+
+	# A 25 MB PDF plus form overhead.
+	request_body {
+		max_size 26MB
+	}
+
+	header {
+		X-Robots-Tag "noindex, nofollow"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Content-Security-Policy "frame-ancestors 'none'"
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+
+	# Everything needs the access cookie except: the access link itself,
+	# the public legal pages (linked from every signer mail), links mailed
+	# to signers / guest senders (they carry their own secret
+	# token) and the requests those pages make, and static build files
+	# (JS, CSS, wasm, images: no contract data).
+	@gated {
+		not path /access/* /sign/* /mitid-done /contract-access/* /api/sign/* /api/contract-access/* /api/csrf /api/access-check /terms /privacy /dpa /cookies /subprocessors /reset-password/* /api/password/* /api/health
+		not path_regexp \.[A-Za-z0-9]+$
+	}
+
+	route {
+		forward_auth @gated backend:5000 {
+			uri /api/access-check
+		}
+
+		# No trusted_proxies: Caddy replaces any X-Forwarded-For a client
+		# sends with the real address (rate_limit.py relies on this).
+		reverse_proxy /api/* backend:5000
+		reverse_proxy /access/* backend:5000
+
+		root * /srv
+		try_files {path} /index.html
+		file_server
+	}
+}

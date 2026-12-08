@@ -14,10 +14,29 @@ from contextlib import closing
 from psycopg2.errors import UniqueViolation
 from extensions import login_manager, csrf
 
-from database import get_connection, execute_query
+import hashlib
+import re
+import secrets
+import threading
+
+from config import TERMS_VERSION
+from database import (
+    get_connection,
+    execute_query,
+    delete_user_account,
+    create_password_reset,
+    consume_password_reset,
+)
 from mail_i18n import SUPPORTED_LANGUAGES, normalize_language
+from rate_limit import allow, client_ip, too_many
 
 MIN_PASSWORD_LENGTH = 12
+MAX_FIELD_LENGTH = 254
+EMAIL_RE = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
+
+# Checked when an e-mail has no account, so a login takes as long whether or
+# not the account exists (no account enumeration by timing).
+_DUMMY_HASH = generate_password_hash("not-a-real-password", method="scrypt")
 
 
 auth_bp = Blueprint("auth", __name__)
@@ -27,12 +46,13 @@ auth_bp = Blueprint("auth", __name__)
 # No SQLAlchemy model is needed.
 class User(UserMixin):
 
-    def __init__(self, user_id, name, mail, password_hash, language="en"):
+    def __init__(self, user_id, name, mail, password_hash, language="en", session_version=0):
         self.user_id = user_id
         self.name = name
         self.mail = mail
         self.password_hash = password_hash
         self.language = normalize_language(language)
+        self.session_version = session_version or 0
 
     def to_json(self):
         return {
@@ -46,12 +66,17 @@ class User(UserMixin):
     def id(self):
         return str(self.user_id)
 
+    def get_id(self):
+        # Stored in the session and the remember cookie. Old cookies carry an
+        # old version and are rejected by load_user.
+        return f"{self.user_id}:{self.session_version}"
+
 
 def get_user_by_id(user_id):
     with closing(get_connection()) as conn:
         with conn.cursor() as cursor:
             cursor.execute("""
-                SELECT user_id, name, mail, password_hash, language
+                SELECT user_id, name, mail, password_hash, language, session_version
                 FROM users
                 WHERE user_id = %s;
             """, (user_id,))
@@ -68,9 +93,11 @@ def get_user_by_email(email):
     with closing(get_connection()) as conn:
         with conn.cursor() as cursor:
             cursor.execute("""
-                SELECT user_id, name, mail, password_hash, language
+                SELECT user_id, name, mail, password_hash, language, session_version
                 FROM users
-                WHERE mail = %s;
+                WHERE lower(mail) = lower(%s)
+                ORDER BY user_id
+                LIMIT 1;
             """, (email,))
 
             row = cursor.fetchone()
@@ -83,11 +110,23 @@ def get_user_by_email(email):
 
 # Flask-Login retrieves the user from the session using this function.
 @login_manager.user_loader
-def load_user(user_id):
+def load_user(session_id):
     try:
-        return get_user_by_id(int(user_id))
+        user_id, _, version = str(session_id).partition(":")
+        user = get_user_by_id(int(user_id))
     except (ValueError, TypeError):
         return None
+    if not user or not version or int(version) != user.session_version:
+        return None
+    return user
+
+
+def bump_session_version(user_id):
+    """Sign out every session and remember-me cookie of this user."""
+    execute_query(
+        "UPDATE users SET session_version = session_version + 1 WHERE user_id = %s;",
+        (user_id,),
+    )
 
 
 @auth_bp.get("/csrf")
@@ -118,6 +157,26 @@ def register():
     if not email or not username or not password:
         return jsonify(error="All fields are required"), 400
 
+    # The Terms of Service + Data Processing Agreement must be accepted; the
+    # accepted version and time are stored as proof (GDPR art. 28).
+    if data.get("accept_terms") is not True:
+        return jsonify(error="You must accept the Terms of Service and the Data Processing Agreement."), 400
+
+    if not allow("register-ip", client_ip(), limit=10, window=3600):
+        return too_many()
+
+    if len(email) > MAX_FIELD_LENGTH or not EMAIL_RE.match(email):
+        return jsonify(error="Please enter a valid email address."), 400
+
+    if len(username) > MAX_FIELD_LENGTH:
+        return jsonify(error="The name is too long."), 400
+
+    if len(password) < MIN_PASSWORD_LENGTH:
+        return jsonify(error=f"The password must be at least {MIN_PASSWORD_LENGTH} characters."), 400
+
+    if get_user_by_email(email):
+        return jsonify(error="Email is already registered"), 409
+
     password_hash = generate_password_hash(
         password,
         method="scrypt"
@@ -132,15 +191,18 @@ def register():
                             name,
                             mail,
                             password_hash,
-                            language
+                            language,
+                            terms_version,
+                            terms_accepted_at
                         )
-                        VALUES (%s, %s, %s, %s)
+                        VALUES (%s, %s, %s, %s, %s, NOW())
                         RETURNING user_id;
                     """, (
                         username,
                         email,
                         password_hash,
-                        language
+                        language,
+                        TERMS_VERSION
                     ))
 
                     user_id = cursor.fetchone()[0]
@@ -168,12 +230,20 @@ def login():
     # "Remember me" is on unless the client explicitly turns it off.
     remember = data.get("remember", True) is not False
 
-    user = get_user_by_email(email.strip().lower())
+    email = email.strip().lower()
 
-    if not user or not check_password_hash(
-        user.password_hash,
-        password
+    if not allow("login-ip", client_ip(), limit=30, window=900) or not allow(
+        "login-account", email, limit=10, window=900
     ):
+        return too_many("Too many login attempts. Please wait 15 minutes and try again.")
+
+    user = get_user_by_email(email)
+
+    if not user:
+        check_password_hash(_DUMMY_HASH, password)
+        return jsonify(error="Invalid email or password"), 401
+
+    if not check_password_hash(user.password_hash, password):
         return jsonify(error="Invalid email or password"), 401
 
     # Clear previous anonymous session state.
@@ -195,8 +265,9 @@ def me():
 @login_required
 def logout():
 
-    logout_user()
+    bump_session_version(current_user.user_id)
     session.clear()
+    logout_user()
 
     return jsonify(message="Logged out")
 
@@ -260,15 +331,15 @@ def change_email():
 
     email = email.strip().lower()
 
-    if "@" not in email or len(email) > 254:
+    if len(email) > MAX_FIELD_LENGTH or not EMAIL_RE.match(email):
         return jsonify(error="Enter a valid email address"), 400
 
     if not check_password_hash(current_user.password_hash, password):
         return jsonify(error="Current password is incorrect"), 403
 
-    # users.mail has no UNIQUE constraint, so check explicitly.
+    # Clear message before the unique index (lower(mail)) would refuse it.
     taken = execute_query(
-        "SELECT 1 FROM users WHERE mail = %s AND user_id <> %s",
+        "SELECT 1 FROM users WHERE lower(mail) = lower(%s) AND user_id <> %s",
         (email, current_user.user_id),
         fetchone=True,
     )
@@ -283,6 +354,7 @@ def change_email():
     except UniqueViolation:
         return jsonify(error="Email is already registered"), 409
 
+    _renew_sessions(current_user.user_id)
     return jsonify(get_user_by_id(current_user.user_id).to_json())
 
 
@@ -309,4 +381,123 @@ def change_password():
         (generate_password_hash(new_password, method="scrypt"), current_user.user_id),
     )
 
+    _renew_sessions(current_user.user_id)
     return jsonify(message="Password changed")
+
+
+@auth_bp.post("/profile/delete")
+@login_required
+def delete_account():
+    """Delete the account and all its data (GDPR right to erasure)."""
+    data = request.get_json(silent=True) or {}
+    password = data.get("password", "")
+
+    if not isinstance(password, str) or not check_password_hash(current_user.password_hash, password):
+        return jsonify(error="Current password is incorrect"), 403
+
+    user_id = current_user.user_id
+    if not delete_user_account(user_id):
+        return jsonify(
+            error="You have contracts that are still being signed. Wait until they are finished before deleting your account."
+        ), 409
+
+    session.clear()
+    logout_user()
+    return jsonify(message="Account deleted")
+
+
+def _renew_sessions(user_id):
+    """
+    After a password or e-mail change: sign out every other session and
+    remember-me cookie, but keep this browser signed in.
+    """
+    bump_session_version(user_id)
+    user = get_user_by_id(user_id)
+    login_user(user, remember=True, fresh=True)
+
+
+# --------------------------------------------------
+# Forgot password
+# --------------------------------------------------
+
+RESET_TOKEN_MINUTES = 60
+RESET_GENERIC_MESSAGE = "If an account exists for this email, we have sent a link to reset the password."
+
+
+def _hash_reset_token(token):
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def _send_reset_mail(email, base_url):
+    """Runs in a background thread, so the response time does not reveal
+    whether the account exists."""
+    from api_handlers.gmail_handle import send_password_reset
+
+    try:
+        user = get_user_by_email(email)
+        if not user:
+            return
+        token = secrets.token_urlsafe(32)
+        create_password_reset(user.user_id, _hash_reset_token(token), RESET_TOKEN_MINUTES)
+        send_password_reset(
+            user.mail,
+            user.name,
+            f"{base_url}/reset-password/{token}?lang={getattr(user, 'language', 'en')}",
+            language=getattr(user, "language", "en"),
+        )
+    except Exception as exc:
+        print(f"Password reset mail failed: {exc}", flush=True)
+
+
+@auth_bp.post("/password/forgot")
+def forgot_password():
+    from routes.signatures_routes import _app_base_url
+
+    data = request.get_json(silent=True) or {}
+    email = data.get("mail", "")
+    if not isinstance(email, str):
+        return jsonify(error="Invalid input"), 400
+    email = email.strip().lower()
+    if len(email) > MAX_FIELD_LENGTH or not EMAIL_RE.match(email):
+        return jsonify(error="Please enter a valid email address."), 400
+
+    if not allow("forgot-ip", client_ip(), limit=10, window=3600):
+        return too_many()
+
+    base_url = _app_base_url()
+    if not base_url:
+        return jsonify(error="This request did not come from the eidasign site."), 403
+
+    # At most 3 mails per address per hour; beyond that, answer the same
+    # way without sending (no inbox flooding, no account enumeration).
+    if allow("forgot-mail", email, limit=3, window=3600):
+        threading.Thread(target=_send_reset_mail, args=(email, base_url), daemon=True).start()
+
+    return jsonify(message=RESET_GENERIC_MESSAGE)
+
+
+@auth_bp.post("/password/reset")
+def reset_password():
+    data = request.get_json(silent=True) or {}
+    token = data.get("token", "")
+    password = data.get("password", "")
+    if not isinstance(token, str) or not isinstance(password, str) or not token or len(token) > 128:
+        return jsonify(error="This reset link is invalid or has expired."), 400
+
+    if not allow("reset-ip", client_ip(), limit=20, window=3600):
+        return too_many()
+
+    if len(password) < MIN_PASSWORD_LENGTH:
+        return jsonify(error=f"The password must be at least {MIN_PASSWORD_LENGTH} characters."), 400
+
+    user_id = consume_password_reset(
+        _hash_reset_token(token),
+        generate_password_hash(password, method="scrypt"),
+    )
+    if not user_id:
+        return jsonify(error="This reset link is invalid or has expired."), 400
+
+    # Every old session and remember-me cookie was revoked (session_version).
+    session.clear()
+    return jsonify(message="Your password has been changed. You can now log in.")
+

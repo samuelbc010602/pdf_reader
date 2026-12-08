@@ -11,16 +11,11 @@ from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
 
 from config import *
+from document_store import load_pdf
 
-def read_pdf(pdf_path):
-
-    with open(pdf_path, "rb") as f:
-        pdf_bytes = f.read()
-
-    if not pdf_bytes.startswith(b"%PDF-"):
-        raise ValueError("Invalid PDF file.")
-
-    return pdf_bytes
+def read_pdf(pdf_ref):
+    """PDF bytes from a document reference ("doc:<id>") or a legacy path."""
+    return load_pdf(pdf_ref)
 
 
 def safe_filename(value):
@@ -32,6 +27,21 @@ def safe_filename(value):
     )
     
 
+def usable_redirect_url(url):
+    """Only public https URLs can be given to Signits as redirect_url."""
+    from urllib.parse import urlparse
+
+    if not url:
+        return False
+    parsed = urlparse(url)
+    host = (parsed.hostname or "").lower()
+    return (
+        parsed.scheme == "https"
+        and host not in ("localhost", "127.0.0.1", "::1")
+        and not host.endswith(".local")
+    )
+
+
 def send_to_signits(
     sign_method,
     signer_name,
@@ -40,11 +50,14 @@ def send_to_signits(
     title,
     send_email=True,
     return_signers=False,
+    redirect_url=None,
 ):
     """
     Create a Signits contract. With send_email=False Signits does not mail
     the signers (we send the sign_url ourselves). With return_signers=True
     returns (contract_id, signers) where signers include "sign_url".
+    redirect_url: where Signits sends the signer after MitID (our own page
+    instead of Signits' end page).
     """
 
     if not SIGNITS_API_KEY:
@@ -85,7 +98,13 @@ def send_to_signits(
             ]
         )
     }
-    
+
+    if usable_redirect_url(redirect_url):
+        payload["redirect_url"] = redirect_url
+    elif redirect_url:
+        # Signits rejects the whole contract (422) for a local http URL.
+        print(f"Not sending redirect_url to SIGNITS (not public https): {redirect_url}", flush=True)
+
     print(
         "sending contract to signits:",
         {k: v for k, v in payload.items() if k != "pdf_base64"},
@@ -99,10 +118,12 @@ def send_to_signits(
         timeout=60
     )
 
-    response.raise_for_status()
+    if not response.ok:
+        raise RuntimeError(
+            f"SIGNITS contract creation failed: HTTP {response.status_code}: {response.text[:500]}"
+        )
 
     result = response.json()
-    print("this is the result from signits contracts call",result)
 
     if not result.get("ok"):
         raise RuntimeError(
@@ -173,7 +194,11 @@ def check_signits_status(signits_contract_id):
     return result["contract"]
 
 
-def download_signits_pdf(contract_id, reference):
+def download_signits_pdf(contract_id):
+    """
+    Signed PDF bytes from SIGNITS (document + signature proof pages).
+    Not saved: SIGNITS archives the signed contract and we fetch it on demand.
+    """
 
     if not SIGNITS_API_KEY:
         raise RuntimeError("SIGNITS_API_KEY is not set.")
@@ -200,20 +225,12 @@ def download_signits_pdf(contract_id, reference):
             "SIGNITS did not return a valid PDF."
         )
 
-    output_path = (
-        SIGNED_DIR /
-        f"eid_signed_{safe_filename(reference)}.pdf"
-    )
-
-    with open(output_path, "wb") as f:
-        f.write(pdf_bytes)
-
     print(
-        f"Final eID-signed PDF downloaded: {output_path}",
+        f"eID-signed PDF downloaded from SIGNITS contract {contract_id}",
         flush=True
     )
 
-    return str(output_path)
+    return pdf_bytes
 
 # Signits returns naive local timestamps ("2026-11-18 17:45:07").
 SIGNITS_TIMEZONE = "Europe/Copenhagen"

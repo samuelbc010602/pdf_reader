@@ -1,0 +1,25 @@
+import { launch, shot, openEditor, dumpLog, OUT, openPdf } from "./r2_lib.mjs";
+const { browser, page, log } = await launch({ viewport: { width: 375, height: 740 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
+await openEditor(page);
+await page.waitForTimeout(1000);
+await shot(page, "mob_01_start");
+const m = async (lbl) => console.log(lbl, JSON.stringify(await page.locator(".toolbar_box").evaluate(e => ({ sw: e.scrollWidth, cw: e.clientWidth, ox: getComputedStyle(e).overflowX, items: [...e.querySelectorAll("button")].filter(b => b.offsetParent).map(b => { const r = b.getBoundingClientRect(); return `${(b.innerText || b.title || b.getAttribute("aria-label") || "").trim().slice(0, 14)}@${Math.round(r.x)}-${Math.round(r.right)}`; }) }))));
+await m("start");
+console.log("doc scrollWidth", await page.evaluate(() => document.documentElement.scrollWidth));
+await openPdf(page, OUT + "sample.pdf");
+await shot(page, "mob_02_viewer");
+await m("viewer");
+await page.locator(".toolbar_box").evaluate(e => e.scrollLeft = 10000);
+await page.waitForTimeout(400);
+await shot(page, "mob_03_viewer_scrolled");
+// can we click the last button (login)?
+const login = page.locator(".toolbar_profile button");
+await login.scrollIntoViewIfNeeded();
+await login.click({ timeout: 5000 }).then(() => console.log("login clicked")).catch(e => console.log("login click failed", e.message.split("\n")[0]));
+await page.waitForTimeout(800);
+console.log("auth card open:", await page.locator(".auth-card").count());
+await shot(page, "mob_04_login");
+console.log("doc scrollWidth", await page.evaluate(() => document.documentElement.scrollWidth));
+dumpLog("mob", log);
+console.log("pageerrors", log.pageerrors, "console", log.console.filter(c => !c.includes("401")));
+await browser.close();

@@ -1,11 +1,19 @@
 
-import { useContext, useState, useEffect } from "react";
+import { useContext, useState, useEffect, useRef } from "react";
+import { FaGripVertical } from "react-icons/fa";
 import { DocFileContext, DocActionsContext, AuthContext } from "@/contexts";
 import { DEV_MODE, DEV_INITIAL_STATE } from "@/config/devConfig";
 import "./makeSignature.css";
 import { useI18n } from "@/i18n";
 import { apiFetch } from "@/api";
-import { confirmDialog } from "@/components/dialog/dialog";
+import { TermsConsent } from "@/legal/LegalLinks";
+import { alertDialog, confirmDialog } from "@/components/dialog/dialog";
+import {
+  getActiveTemplate,
+  linkActiveTemplate,
+  updateActiveTemplate,
+} from "@/components/toolbar/templates/activeTemplate";
+import { hasUnsavedChanges } from "@/components/document/dirtyCheck";
 
 // Last-used signing settings, remembered per browser (a convenience only).
 const SETTINGS_KEY = "signing-settings-v1";
@@ -71,6 +79,8 @@ export default function MakeSignature() {
   );
 
   const [llmCheck, setLlmCheck] = useState(false);
+  // Guests have no account, so they accept the Terms / DPA when sending.
+  const [guestAcceptTerms, setGuestAcceptTerms] = useState(false);
   const [llmSigningPrompt, setLlmSigningPrompt] = useState("");
 
   const [signSamePdf, setSignSamePdf] = useState(
@@ -88,6 +98,13 @@ export default function MakeSignature() {
   // Automatic reminders to signers who have not answered (per-signer flow).
   const [remindersEnabled, setRemindersEnabled] = useState(saved.remindersEnabled ?? true);
   const [reminderIntervalDays, setReminderIntervalDays] = useState(saved.reminderIntervalDays ?? 3);
+
+  // Optional password signers must enter before they can open the PDF on
+  // the signing page. Never remembered between contracts.
+  const [passwordProtect, setPasswordProtect] = useState(false);
+  const [signerPassword, setSignerPassword] = useState("");
+  const [showSignerPassword, setShowSignerPassword] = useState(false);
+  const usesSignerPassword = waitForPdfApproval && passwordProtect;
 
   // Mail the sender when everyone has signed or someone declines.
   const [notifySender, setNotifySender] = useState(saved.notifySender ?? true);
@@ -112,10 +129,117 @@ export default function MakeSignature() {
   const [error, setError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const { fileName, uploadedFile } = useContext(DocFileContext);
+  const { fileName, uploadedFile, newPdf } = useContext(DocFileContext);
   const { getCurrentFile } = useContext(DocActionsContext);
 
   const { user } = useContext(AuthContext);
+
+  // --------------------------------------------------
+  // Template signing setup (templates/activeTemplate.js): a template can
+  // store roles, order, reminders, ... and fills them in here. Names,
+  // emails and the signer password are never stored in a template.
+  // --------------------------------------------------
+
+  const sourceTemplate = getActiveTemplate(uploadedFile);
+  const appliedTemplateFor = useRef(null);
+  const [templateNotice, setTemplateNotice] = useState("");
+  const [setupState, setSetupState] = useState({ saving: false, message: "", error: "" });
+  const [showSaveAsTemplate, setShowSaveAsTemplate] = useState(false);
+  const [newTemplateName, setNewTemplateName] = useState("");
+
+  useEffect(() => {
+    if (!isOpen || !uploadedFile || appliedTemplateFor.current === uploadedFile) return;
+    const template = getActiveTemplate(uploadedFile);
+    if (!template?.settings) return;
+    appliedTemplateFor.current = uploadedFile;
+
+    const setup = template.settings;
+    setSigners(
+      setup.roles.map((role) => ({ id: crypto.randomUUID(), name: "", mail: "", role: role.label || "" }))
+    );
+    if ("sign_method" in setup) setSignMethod(setup.sign_method);
+    if ("ordering_matters" in setup) setOrderingMatters(setup.ordering_matters);
+    if ("sign_same_pdf" in setup) setSignSamePdf(setup.sign_same_pdf);
+    if ("wait_for_pdf_approval" in setup) setWaitForPdfApproval(setup.wait_for_pdf_approval);
+    if ("sanity_check" in setup) setSanityCheck(setup.sanity_check);
+    if ("llm_check" in setup) setLlmCheck(setup.llm_check);
+    if ("llm_signing_prompt" in setup) setLlmSigningPrompt(setup.llm_signing_prompt);
+    if ("reminders_enabled" in setup) setRemindersEnabled(setup.reminders_enabled);
+    if ("reminder_interval_days" in setup) setReminderIntervalDays(setup.reminder_interval_days);
+    if ("notify_sender" in setup) setNotifySender(setup.notify_sender);
+    setTemplateNotice(template.name);
+  }, [isOpen, uploadedFile]);
+
+  const currentSetup = () => ({
+    roles: signers.map((signer) => ({ label: (signer.role || "").trim() })),
+    sign_method: signMethod,
+    ordering_matters: orderingMatters,
+    sign_same_pdf: signSamePdf,
+    wait_for_pdf_approval: waitForPdfApproval,
+    sanity_check: sanityCheck,
+    llm_check: llmCheck,
+    llm_signing_prompt: llmSigningPrompt,
+    reminders_enabled: remindersEnabled,
+    reminder_interval_days: Number(reminderIntervalDays),
+    notify_sender: notifySender,
+  });
+
+  async function saveSetupToTemplate() {
+    setSetupState({ saving: true, message: "", error: "" });
+    try {
+      const data = await apiFetch(`/api/templates/${sourceTemplate.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ settings: currentSetup() }),
+      });
+      updateActiveTemplate(data.template);
+      setSetupState({
+        saving: false,
+        message: t("Settings saved to the template “{name}”.", { name: data.template.name }),
+        error: "",
+      });
+    } catch (err) {
+      setSetupState({ saving: false, message: "", error: t(err.message || "Could not save the template.") });
+    }
+  }
+
+  async function saveAsTemplate() {
+    const name = newTemplateName.trim();
+    if (!name) {
+      setSetupState({ saving: false, message: "", error: t("Give the template a name (at most 120 characters).") });
+      return;
+    }
+    if (sourceTemplate && !hasUnsavedChanges()) {
+      setSetupState({
+        saving: false,
+        message: "",
+        error: t("This document is already saved as the template “{name}”.", { name: sourceTemplate.name }),
+      });
+      return;
+    }
+    setSetupState({ saving: true, message: "", error: "" });
+    try {
+      const file = await getCurrentFile();
+      if (!file) throw new Error("Open a PDF first.");
+      const body = new FormData();
+      body.append("pdf", file, file.name || "template.pdf");
+      body.append("name", name);
+      body.append("description", "");
+      body.append("settings", JSON.stringify(currentSetup()));
+      const data = await apiFetch("/api/templates", { method: "POST", body });
+      linkActiveTemplate(uploadedFile, data.template);
+      appliedTemplateFor.current = uploadedFile;
+      setShowSaveAsTemplate(false);
+      setNewTemplateName("");
+      setSetupState({
+        saving: false,
+        message: t("Saved as the template “{name}”, with these settings.", { name: data.template.name }),
+        error: "",
+      });
+    } catch (err) {
+      const message = err.message === "PDF viewer is not available" ? "Open a PDF first." : err.message;
+      setSetupState({ saving: false, message: "", error: t(message || "Could not save the template.") });
+    }
+  }
 
   // --------------------------------------------------
   // User state
@@ -185,6 +309,7 @@ export default function MakeSignature() {
   }
 
   function updateSigner(id, field, value) {
+    setError("");
     setSigners((current) =>
       current.map((signer) => {
         if (signer.id !== id) return signer;
@@ -224,6 +349,29 @@ export default function MakeSignature() {
     });
   }
 
+  // Drag and drop reordering. Only the grip handle starts a drag, so text
+  // in the inputs can still be selected with the mouse.
+  const [dragArmedId, setDragArmedId] = useState(null);
+  const [dragFrom, setDragFrom] = useState(null);
+  const [dropAt, setDropAt] = useState(null); // insert position, 0..signers.length
+
+  function endDrag() {
+    setDragArmedId(null);
+    setDragFrom(null);
+    setDropAt(null);
+  }
+
+  function dropSigner() {
+    if (dragFrom === null || dropAt === null) return endDrag();
+    setSigners((current) => {
+      const next = [...current];
+      const [moved] = next.splice(dragFrom, 1);
+      next.splice(dropAt > dragFrom ? dropAt - 1 : dropAt, 0, moved);
+      return next;
+    });
+    endDrag();
+  }
+
   function isValidEmail(email) {
     return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(
       email.trim()
@@ -249,7 +397,8 @@ export default function MakeSignature() {
   async function handleStartSigning() {
     setError("");
 
-    if (!uploadedFile) {
+    // An uploaded PDF, or a document made in the editor / from a template.
+    if (!uploadedFile && !newPdf) {
       setError(t("No document has been selected."));
       return;
     }
@@ -262,8 +411,18 @@ export default function MakeSignature() {
       return;
     }
 
+    if (!isLoggedIn && !guestAcceptTerms) {
+      setError(t("Please accept the Terms of Service and the Data Processing Agreement."));
+      return;
+    }
+
     if (waitForPdfApproval && llmCheck && !llmSigningPrompt.trim()) {
       setError(t("Please describe how the document should be signed."));
+      return;
+    }
+
+    if (usesSignerPassword && signerPassword.length < 6) {
+      setError(t("The signer password must be at least 6 characters."));
       return;
     }
 
@@ -294,6 +453,7 @@ export default function MakeSignature() {
       sanityCheck && t("Sanity check"),
       llmCheck && t("LLM signing check"),
       signSamePdf && t("Sign same PDF"),
+      usesSignerPassword && t("Password protected"),
     ].filter(Boolean);
 
     const rows = [
@@ -326,7 +486,9 @@ export default function MakeSignature() {
       rows,
       list: {
         label: `${t("Signers")} (${signers.length})`,
-        items: signers.map((signer) => `${signer.name} · ${signer.mail}`),
+        items: signers.map((signer) =>
+          [signer.role?.trim(), signer.name, signer.mail].filter(Boolean).join(" · ")
+        ),
       },
       details:
         waitForPdfApproval && llmCheck
@@ -372,6 +534,7 @@ export default function MakeSignature() {
 
       if (!isLoggedIn) {
         formData.append("sender_email", effectiveSenderEmail);
+        formData.append("accept_terms", String(guestAcceptTerms));
       }
 
       formData.append(
@@ -380,6 +543,10 @@ export default function MakeSignature() {
       );
 
       formData.append("signers", JSON.stringify(signers));
+
+      if (usesSignerPassword) {
+        formData.append("signer_password", signerPassword);
+      }
 
       // Mail language for guests (logged-in users use their profile language).
       formData.append("language", language);
@@ -423,33 +590,11 @@ export default function MakeSignature() {
         String(waitForPdfApproval && sanityCheck)
       );
 
-      const response = await fetch("/api/send_contract", {
+      // apiFetch adds the CSRF token the server requires.
+      await apiFetch("/api/send_contract", {
         method: "POST",
-        credentials: "include",
         body: formData,
       });
-
-      const responseText = await response.text();
-
-      let result;
-
-      try {
-        result = JSON.parse(responseText);
-      } catch {
-        throw new Error(
-          t("Server returned an invalid response: {response}", { response: responseText })
-        );
-      }
-
-      if (!response.ok) {
-        throw new Error(
-          result.error ||
-            result.message ||
-            `Request failed (${response.status})`
-        );
-      }
-
-      console.log("Contract accepted:", result);
 
       // Start the next contract with the same settings.
       saveSettings({
@@ -465,6 +610,20 @@ export default function MakeSignature() {
 
       setIsOpen(false);
       setError("");
+      setSigners([{ id: crypto.randomUUID(), name: "", mail: "" }]);
+      // The next contract from the same template starts from its setup again.
+      appliedTemplateFor.current = null;
+      setTemplateNotice("");
+      setSetupState({ saving: false, message: "", error: "" });
+      setSignerPassword("");
+      setPasswordProtect(false);
+
+      await alertDialog({
+        title: t("Contract sent"),
+        message: isLoggedIn
+          ? t("The signers will receive an email with a link to sign. You can follow the progress in your dashboard.")
+          : t("The signers will receive an email with a link to sign. We have emailed you a private link to follow the progress."),
+      });
 
     } catch (err) {
       console.error(
@@ -526,6 +685,12 @@ export default function MakeSignature() {
               </p>
             </div>
 
+            {templateNotice && (
+              <div className="template-setup-notice" role="status">
+                {t("Settings from the template “{name}” are filled in. Add the names and email addresses.", { name: templateNotice })}
+              </div>
+            )}
+
             {/* Sender / account access */}
             <section className="signature-section">
               {isLoggedIn ? (
@@ -573,6 +738,15 @@ export default function MakeSignature() {
                           autoComplete="email"
                         />
                       </label>
+
+                      <TermsConsent
+                        checked={guestAcceptTerms}
+                        onChange={(value) => {
+                          setGuestAcceptTerms(value);
+                          setError("");
+                        }}
+                        id="guest-terms"
+                      />
                     </div>
                   </div>
 
@@ -761,6 +935,47 @@ export default function MakeSignature() {
                             </small>
                           </span>
                         </label>
+
+                        <label className="setting-row">
+                          <input
+                            type="checkbox"
+                            checked={passwordProtect}
+                            onChange={(e) => {
+                              setPasswordProtect(e.target.checked);
+                              setError("");
+                            }}
+                          />
+
+                          <span className="setting-content">
+                            <strong>{t("Protect with a password")}</strong>
+                            <small>
+                              {t("Signers must enter a password before they can open the document. Share the password with them yourself, e.g. by text message – it is not included in the email.")}
+                            </small>
+                          </span>
+                        </label>
+
+                        {passwordProtect && (
+                          <div className="signer-password-field">
+                            <label htmlFor="signer-password">{t("Password for signers")}</label>
+                            <div className="signer-password-input">
+                              <input
+                                id="signer-password"
+                                type={showSignerPassword ? "text" : "password"}
+                                value={signerPassword}
+                                autoComplete="new-password"
+                                minLength={6}
+                                placeholder={t("At least 6 characters")}
+                                onChange={(e) => setSignerPassword(e.target.value)}
+                              />
+                              <button
+                                type="button"
+                                onClick={() => setShowSignerPassword((v) => !v)}
+                              >
+                                {showSignerPassword ? t("Hide") : t("Show")}
+                              </button>
+                            </div>
+                          </div>
+                        )}
                       </div>
 
                       {/* Checks on the returned PDF */}
@@ -801,6 +1016,9 @@ export default function MakeSignature() {
                             <strong>{t("LLM signing check")}</strong>
                             <small>
                               {t("Use an LLM to analyse the document and check whether the signing process follows your instructions.")}
+                            </small>
+                            <small className="llm-disclosure">
+                              {t("The returned document and your instructions are sent to Google (Gemini) for analysis and are not used to train AI. AI can make mistakes: the result is guidance, not legal advice.")}
                             </small>
                           </span>
                         </label>
@@ -903,18 +1121,66 @@ export default function MakeSignature() {
               <div className="signer-list">
                 {signers.map((signer, index) => (
                   <div
-                    className="signer-card"
+                    className={[
+                      "signer-card",
+                      dragFrom === index && "signer-card--dragging",
+                      dragFrom !== null && dropAt === index && "signer-card--drop-before",
+                      dragFrom !== null && dropAt === index + 1 && index === signers.length - 1 && "signer-card--drop-after",
+                    ].filter(Boolean).join(" ")}
                     key={signer.id}
+                    draggable={dragArmedId === signer.id}
+                    onDragStart={(event) => {
+                      event.dataTransfer.effectAllowed = "move";
+                      event.dataTransfer.setData("text/plain", String(index));
+                      setDragFrom(index);
+                    }}
+                    onDragOver={(event) => {
+                      if (dragFrom === null) return;
+                      event.preventDefault();
+                      const rect = event.currentTarget.getBoundingClientRect();
+                      const after = event.clientY > rect.top + rect.height / 2;
+                      const position = after ? index + 1 : index;
+                      // Dropping right above or below itself changes nothing.
+                      const noop = position === dragFrom || position === dragFrom + 1;
+                      setDropAt(noop ? null : position);
+                    }}
+                    onDrop={(event) => {
+                      event.preventDefault();
+                      dropSigner();
+                    }}
+                    onDragEnd={endDrag}
                   >
-                    <div className="signer-number">
-                      {index + 1}
+                    <div
+                      className="signer-handle"
+                      title={t("Drag to reorder")}
+                      onPointerDown={() => setDragArmedId(signer.id)}
+                      onPointerUp={() => setDragArmedId(null)}
+                    >
+                      <FaGripVertical className="signer-handle__grip" aria-hidden="true" />
+                      <div className="signer-number">
+                        {index + 1}
+                      </div>
                     </div>
 
                     <div className="signer-fields">
+                      <label className="signer-field signer-field--role">
+                        <span>{t("Role (optional)")}</span>
+
+                        <input
+                          className="signer-role-input"
+                          type="text"
+                          value={signer.role || ""}
+                          maxLength={60}
+                          onChange={(e) => updateSigner(signer.id, "role", e.target.value)}
+                          placeholder={t("E.g. Landlord, Tenant")}
+                        />
+                      </label>
+
                       <label className="signer-field">
                         <span>{t("Name")}</span>
 
                         <input
+                          className="signer-name-input"
                           type="text"
                           value={signer.name}
                           onChange={(e) =>
@@ -1038,6 +1304,61 @@ export default function MakeSignature() {
                 </div>
               )}
             </section>
+
+            {/* Save these settings in a template (logged-in users) */}
+            {isLoggedIn && (
+              <section className="template-setup-save">
+                {sourceTemplate ? (
+                  <button
+                    type="button"
+                    className="template-setup-button"
+                    onClick={saveSetupToTemplate}
+                    disabled={setupState.saving || isSubmitting}
+                  >
+                    {setupState.saving
+                      ? t("Saving...")
+                      : t("Save these settings to the template “{name}”", { name: sourceTemplate.name })}
+                  </button>
+                ) : showSaveAsTemplate ? (
+                  <div className="template-setup-form">
+                    <input
+                      type="text"
+                      value={newTemplateName}
+                      maxLength={120}
+                      autoFocus
+                      placeholder={t("Template name, e.g. Lease contract – standard")}
+                      aria-label={t("Template name")}
+                      onChange={(e) => setNewTemplateName(e.target.value)}
+                    />
+                    <button
+                      type="button"
+                      className="template-setup-button"
+                      onClick={saveAsTemplate}
+                      disabled={setupState.saving || !newTemplateName.trim()}
+                    >
+                      {setupState.saving ? t("Saving...") : t("Save")}
+                    </button>
+                    <button type="button" className="template-setup-link" onClick={() => setShowSaveAsTemplate(false)}>
+                      {t("Cancel")}
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    className="template-setup-link"
+                    onClick={() => {
+                      setNewTemplateName((fileName || "").replace(/\.(pdf|docx?)$/i, ""));
+                      setShowSaveAsTemplate(true);
+                      setSetupState({ saving: false, message: "", error: "" });
+                    }}
+                  >
+                    {t("Save this document and these settings as a template")}
+                  </button>
+                )}
+                {setupState.message && <p className="template-setup-message">{setupState.message}</p>}
+                {setupState.error && <p className="template-setup-message template-setup-message--error">{setupState.error}</p>}
+              </section>
+            )}
 
             {/* Error */}
             {error && (

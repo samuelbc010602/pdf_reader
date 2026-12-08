@@ -7,7 +7,7 @@ from api_handlers.gmail_handle import *
 from api_handlers.signits_handle import *
 from mcp_server.llm_wrapper import *
 
-from signing_service.branches import _handle_awaiting_email_stage, _handle_awaiting_user_confirmation_stage, _handle_awaiting_eid_approval_stage, notify_sender_of
+from signing_service.branches import _handle_awaiting_email_stage, _handle_awaiting_user_confirmation_stage, _handle_awaiting_eid_approval_stage, notify_sender_of, cleanup_if_contract_completed, _handle_stuck_submission
 from signing_service.utils import conv_bool,utc_now
 from config import *
 
@@ -17,6 +17,7 @@ from config import *
 
 import asyncio
 from datetime import timedelta
+from health import record_heartbeat
 
 
 @celery.task(name="signing.check_signer")
@@ -58,6 +59,12 @@ def check_signer(signer_id):
         signer, signer_id, contract_id, signits_contract_id
     )
 
+  elif current_status == "submitting_eid":
+    # Only due when its lease ran out: retry the submission.
+    return _handle_stuck_submission(
+        signer, signer_id, contract_id, signits_contract_id
+    )
+
   return {"status": current_status}
 
 def _record_direct_signatures(contract_id, signits_contract):
@@ -82,7 +89,10 @@ def check_contract(check_id):
     signits_contract = check_signits_status(signits_contract_id)
     status = signits_contract["status"]
     update_contract(
-       check_id,status=status
+       check_id,
+       status=status,
+       signits_next_check_at=utc_now() + timedelta(seconds=EID_POLL_INTERVAL),
+       signits_last_checked_at=utc_now(),
     )
 
     # Record who has signed so far, so the dashboard can show each signer
@@ -94,6 +104,7 @@ def check_contract(check_id):
       # Stored as "completed" like the per-signer flow (also ends polling).
       update_contract(check_id, status="completed")
       notify_sender_of(check_id, "completed")
+      cleanup_if_contract_completed(check_id)
     elif status == "declined":
       notify_sender_of(check_id, "declined")
 
@@ -105,6 +116,8 @@ def check_contract(check_id):
     name="signing.dispatch_due_signers"
 )
 def dispatch_due_signers():
+    # Proves to /api/health that beat and the worker are both running.
+    record_heartbeat()
 
     # Claim up to 100 signers that need checking.
     # Database locking prevents duplicate claims.
@@ -136,14 +149,22 @@ def dispatch_due_signers():
 celery.conf.beat_schedule = {
     **(celery.conf.beat_schedule or {}),
 
-    "dispatch-due-signers-every-10-seconds": {
+    # Together with EMAIL_POLL_INTERVAL / EID_POLL_INTERVAL (config.py) this
+    # sets how quickly a reply or MitID signature shows on the dashboard.
+    "dispatch-due-signers-every-5-seconds": {
         "task": "signing.dispatch_due_signers",
-        "schedule": 10.0
+        "schedule": 5.0
     },
 
     # Automatic reminders (signing.send_due_reminders in branches.py).
     "send-due-reminders-every-minute": {
         "task": "signing.send_due_reminders",
         "schedule": 60.0
+    },
+
+    # Safety net for the encrypted working PDFs (document_store.py).
+    "purge-expired-documents-daily": {
+        "task": "signing.purge_expired_documents",
+        "schedule": 24 * 60 * 60.0
     },
 }

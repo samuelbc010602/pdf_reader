@@ -2,7 +2,8 @@
 //   /contract-access/<token>
 // Shows the regular dashboard limited to that one contract (status,
 // signers, progress, PDFs, LLM review / confirmation).
-import { FaFileAlt, FaLock } from "react-icons/fa";
+import { FaLock } from "react-icons/fa";
+import Wordmark from "@/components/Wordmark";
 import Dashboard from "./dashboard";
 import "./dashboard.css";
 import "./ContractAccess.css";
@@ -18,8 +19,7 @@ export default function ContractAccess() {
     <div className="contract-access-page">
       <nav className="contract-access-nav">
         <div className="contract-access-logo">
-          <FaFileAlt />
-          <span>PDF Editor</span>
+          <Wordmark />
         </div>
 
         <div className="contract-access-secure">

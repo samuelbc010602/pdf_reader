@@ -1,0 +1,123 @@
+# Hosted version of the whole app. See deploy/README.md.
+#   docker compose up -d --build
+# Settings and secrets come from .env next to this file (deploy/env.example).
+
+# Container logs are capped (about 30 MB per service), so old log lines
+# disappear on their own (the Privacy Policy promises at most 30 days).
+x-logging: &logging
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+
+x-backend: &backend
+  build: ./backend
+  restart: unless-stopped
+  <<: *logging
+  env_file: ${ENV_FILE:-.env}
+  environment:
+    DB_HOST: db
+    DB_PORT: "5432"
+    DB_USER: eidasign
+    DB_NAME: pdf_reader
+    REDIS_URL: redis://redis:6379/0
+    COOKIE_SECURE: "true"
+    FRONTEND_BASE_URL: https://${SITE_ADDRESS}
+    CORS_ORIGINS: https://${SITE_ADDRESS}
+    # Rate limits use only the client address Caddy sets (rate_limit.py).
+    TRUSTED_PROXY: caddy
+    SITE_ADDRESS: ${SITE_ADDRESS}
+  volumes:
+    # Optional: Google Cloud service-account JSON for Vertex AI
+    # (GOOGLE_APPLICATION_CREDENTIALS=/secrets/<file>.json).
+    - ./secrets:/secrets:ro
+  depends_on:
+    db:
+      condition: service_healthy
+    redis:
+      condition: service_started
+
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    <<: *logging
+    # The password comes from the same .env file as the backend (DB_PASSWORD),
+    # not from ${...} substitution, which a DB_PASSWORD in the shell would win.
+    env_file: ${ENV_FILE:-.env}
+    environment:
+      POSTGRES_DB: pdf_reader
+      POSTGRES_USER: eidasign
+    entrypoint: ["sh", "-c", 'POSTGRES_PASSWORD="$$DB_PASSWORD" exec docker-entrypoint.sh postgres']
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U eidasign -d pdf_reader"]
+      interval: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    <<: *logging
+
+  backend:
+    <<: *backend
+
+  worker:
+    <<: *backend
+    command: ["celery", "-A", "celery_app.celery", "worker", "--loglevel=info", "--concurrency=2"]
+
+  beat:
+    <<: *backend
+    command: ["celery", "-A", "celery_app.celery", "beat", "--loglevel=info", "--schedule", "/tmp/celerybeat-schedule"]
+
+  # Daily encrypted pg_dump into ./backups, kept 30 days (deploy/backup.sh).
+  # Copy ./backups off the server regularly (deploy/fetch-backups.sh).
+  backup:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    <<: *logging
+    env_file: ${ENV_FILE:-.env}
+    environment:
+      DB_HOST: db
+      DB_USER: eidasign
+      DB_NAME: pdf_reader
+      BACKUP_DIR: /backups
+    volumes:
+      - ./backups:/backups
+      - ./deploy/backup.sh:/backup.sh:ro
+      - ./deploy/restore.sh:/restore.sh:ro
+    entrypoint: ["sh", "-c", "command -v openssl >/dev/null || apk add --no-cache openssl >/dev/null; exec sh /backup.sh"]
+    depends_on:
+      db:
+        condition: service_healthy
+
+  # Emails ALERT_EMAIL when the API, database, Redis, Celery or the backups
+  # stop working (backend/monitor.py).
+  monitor:
+    <<: *backend
+    command: ["python", "monitor.py"]
+    volumes:
+      - ./backups:/backups:ro
+
+  web:
+    build:
+      context: .
+      dockerfile: deploy/web.Dockerfile
+    restart: unless-stopped
+    <<: *logging
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS}
+    ports:
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+    volumes:
+      - caddy_data:/data
+    depends_on:
+      - backend
+
+volumes:
+  pgdata:
+  caddy_data:

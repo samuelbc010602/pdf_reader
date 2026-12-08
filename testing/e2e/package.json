@@ -1,0 +1,9 @@
+{
+  "name": "eidasign-e2e",
+  "private": true,
+  "type": "module",
+  "description": "Browser tests against the test stack (testing/start-test-stack.sh)",
+  "dependencies": {
+    "playwright": "^1.65.1"
+  }
+}

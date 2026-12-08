@@ -7,12 +7,15 @@ from werkzeug.security import generate_password_hash
 from contextlib import closing
 
 def get_connection():
+    # Defaults match local development; the server sets DB_HOST etc.
     return psycopg2.connect(
-        dbname="pdf_reader",
-        user="samuel_cadell",
+        dbname=os.getenv("DB_NAME", "pdf_reader"),
+        user=os.getenv("DB_USER", "samuel_cadell"),
         password=os.environ["DB_PASSWORD"],
-        host="localhost",
-        port=5433
+        host=os.getenv("DB_HOST", "localhost"),
+        port=int(os.getenv("DB_PORT", "5433")),
+        # e.g. "-c search_path=e2e_test": the test stack's own schema.
+        options=os.getenv("DB_OPTIONS") or None,
     )
 
 
@@ -84,34 +87,38 @@ def create_contract_in_db(
                 contract_id = cursor.fetchone()[0]
                 signer_ids = []
                 
-                if waitForPdfApproval:
-                    for position, signer in enumerate(signers, start=1):
+                # Signer rows for every contract. In the direct flow (no PDF
+                # approval) SIGNITS drives the signing; the rows only record who
+                # signs, and claim_due_signers leaves them alone.
+                for position, signer in enumerate(signers, start=1):
 
-                        import uuid
+                    import uuid
 
-                        mail_reference = uuid.uuid4().hex
+                    mail_reference = uuid.uuid4().hex
 
-                        cursor.execute("""
-                            INSERT INTO contract_signers (
-                                contract_id,
-                                position,
-                                signer_name,
-                                signer_mail,
-                                mail_reference,
-                                ordering_matters
-                            )
-                            VALUES (%s, %s, %s, %s, %s, %s)
-                            RETURNING signer_id;
-                        """, (
+                    cursor.execute("""
+                        INSERT INTO contract_signers (
                             contract_id,
                             position,
-                            signer["name"],
-                            signer["mail"],
+                            signer_name,
+                            signer_mail,
                             mail_reference,
-                            ordering_matters
-                        ))
+                            ordering_matters,
+                            signer_role
+                        )
+                        VALUES (%s, %s, %s, %s, %s, %s, %s)
+                        RETURNING signer_id;
+                    """, (
+                        contract_id,
+                        position,
+                        signer["name"],
+                        signer["mail"],
+                        mail_reference,
+                        ordering_matters,
+                        signer.get("role"),
+                    ))
 
-                        signer_ids.append(cursor.fetchone()[0])
+                    signer_ids.append(cursor.fetchone()[0])
 
     return contract_id, signer_ids
 
@@ -149,6 +156,14 @@ def get_signer(signer_id):
                     s.declined_at,
                     s.mail_sent_count,
                     s.eid_sent_count,
+                    s.link_token_hash,
+                    s.link_opened_at,
+                    s.link_failed_attempts,
+                    s.link_locked_until,
+                    s.link_version,
+                    s.link_expires_at,
+                    s.eid_sign_url,
+                    s.llm_status,
 
                     c.title,
                     c.sender_name,
@@ -165,7 +180,8 @@ def get_signer(signer_id):
                     c.language,
                     c.user_id,
                     c.notify_sender,
-                    c.app_base_url
+                    c.app_base_url,
+                    c.signer_password_hash
 
                 FROM contract_signers s
                 JOIN contracts c
@@ -205,6 +221,13 @@ def update_signer(signer_id, **fields):
         "declined_at",
         "reminder_count",
         "last_reminder_at",
+        "link_token_hash",
+        "link_opened_at",
+        "link_failed_attempts",
+        "link_locked_until",
+        "link_version",
+        "link_expires_at",
+        "eid_sign_url",
     }
     
     print("in update_signer for signer_id",signer_id)
@@ -235,7 +258,7 @@ def update_signer(signer_id, **fields):
                     """,
                     values
                 )
-    print("updated contract_signers with", values)
+    print(f"updated signer {signer_id}: {sorted(fields)}")
 
 
 # --------------------------------------------------
@@ -344,7 +367,17 @@ def claim_due_signers(limit=100, lease_seconds=120):
                             'queued',
                             'awaiting_email',
                             'awaiting_eid_approval',
-                            'awaiting_user_confirmation'
+                            'awaiting_user_confirmation',
+                            -- Only due when a submission's lease ran out
+                            -- (worker died, or SIGNITS failed): retried.
+                            'submitting_eid'
+                        )
+
+                        -- Direct flow: SIGNITS drives it (check_contract).
+                        AND EXISTS (
+                            SELECT 1 FROM contracts pc
+                            WHERE pc.contract_id = cs.contract_id
+                              AND pc.waitForPdfApproval = TRUE
                         )
 
                         AND (
@@ -630,29 +663,34 @@ def update_past_contracts(
     signits_contract_id,
     add_to_past_contracts=False
 ):
+    # One statement on a locked row, and never the same id twice, so signers
+    # that finish at the same moment cannot lose or duplicate an id.
     execute_query("""
+        WITH c AS (
+            SELECT contract_id,
+                   COALESCE(past_contracts, ARRAY[]::text[]) AS past,
+                   CASE WHEN %s THEN %s ELSE signits_contract_id END AS previous
+            FROM contracts
+            WHERE contract_id = %s
+            FOR UPDATE
+        )
         UPDATE contracts
         SET past_contracts = CASE
-                WHEN %s THEN array_append(
-                    COALESCE(past_contracts, ARRAY[]::text[]),
-                    %s
-                )
-                WHEN signits_contract_id IS NOT NULL
-                     AND signits_contract_id != 'NO_ID'
-                THEN array_append(
-                    COALESCE(past_contracts, ARRAY[]::text[]),
-                    signits_contract_id
-                )
-                ELSE COALESCE(past_contracts, ARRAY[]::text[])
+                WHEN c.previous IS NOT NULL
+                     AND c.previous != 'NO_ID'
+                     AND NOT (c.previous = ANY(c.past))
+                THEN array_append(c.past, c.previous)
+                ELSE c.past
             END,
             signits_contract_id = %s,
             updated_at = NOW()
-        WHERE contract_id = %s;
+        FROM c
+        WHERE contracts.contract_id = c.contract_id;
     """, (
         add_to_past_contracts,
         signits_contract_id,
-        signits_contract_id,
         contract_id,
+        signits_contract_id,
     ))
     
 def update_contract_with_signits_id(contract_id, signits_contract_id):
@@ -693,6 +731,8 @@ def update_contract(contract_id, **fields):
         "reminder_interval_days",
         "notify_sender",
         "app_base_url",
+        "terms_version",
+        "signer_password_hash",
     }
 
     print("in update_contract for contract_id", contract_id)
@@ -723,7 +763,7 @@ def update_contract(contract_id, **fields):
                     values
                 )
 
-    print("updated contracts with", values)
+    print(f"updated contract {contract_id}: {sorted(fields)}")
     
 def get_all_signers_for_contract(contract_id):
     with closing(get_connection()) as conn:
@@ -911,22 +951,25 @@ def increment_signer_counter(signer_id, field):
     """, (signer_id,))
 
 
-def transition_signer_status(signer_id, from_statuses, to_status):
+def transition_signer_status(signer_id, from_statuses, to_status, lease_seconds=None):
     """
     Atomically move a signer from one of `from_statuses` to `to_status`.
     Returns True if this call made the change (guards against double clicks
     and the beat worker picking the signer up at the same time).
+    lease_seconds: the beat may pick the signer up again only after this
+    long (None: immediately).
     """
     row = execute_query("""
         UPDATE contract_signers
         SET status = %s,
-            next_check_at = NULL,
+            next_check_at = CASE WHEN %s::int IS NULL THEN NULL
+                                 ELSE NOW() + make_interval(secs => %s::int) END,
             error = NULL,
             updated_at = NOW()
         WHERE signer_id = %s
           AND status = ANY(%s)
         RETURNING signer_id;
-    """, (to_status, signer_id, list(from_statuses)), fetchone=True)
+    """, (to_status, lease_seconds, lease_seconds, signer_id, list(from_statuses)), fetchone=True)
 
     return row is not None
 
@@ -1194,3 +1237,239 @@ def get_contract_signer_mails(contract_id):
         WHERE contract_id = %s
         ORDER BY position ASC
     """, (contract_id,), fetchall=True) or []
+
+
+
+# --------------------------------------------------
+# SIGNING LINKS (signer page /sign/<token>)
+# --------------------------------------------------
+
+def ensure_signing_link_schema():
+    """Idempotent migration, run at app start: signer links + password."""
+    with closing(get_connection()) as conn:
+        with conn:
+            with conn.cursor() as cursor:
+                for statement in (
+                    # Optional password the signer must enter on the signing page.
+                    "ALTER TABLE contracts ADD COLUMN IF NOT EXISTS signer_password_hash TEXT",
+                    # SHA-256 of the signer's link token (the token itself is never stored).
+                    "ALTER TABLE contract_signers ADD COLUMN IF NOT EXISTS link_token_hash TEXT",
+                    "ALTER TABLE contract_signers ADD COLUMN IF NOT EXISTS link_opened_at TIMESTAMPTZ",
+                    "ALTER TABLE contract_signers ADD COLUMN IF NOT EXISTS link_failed_attempts INT NOT NULL DEFAULT 0",
+                    "ALTER TABLE contract_signers ADD COLUMN IF NOT EXISTS link_locked_until TIMESTAMPTZ",
+                    # SIGNITS signing URL, so the page can send the signer on to MitID.
+                    "ALTER TABLE contract_signers ADD COLUMN IF NOT EXISTS eid_sign_url TEXT",
+                    "CREATE UNIQUE INDEX IF NOT EXISTS idx_signers_link_token ON contract_signers(link_token_hash)",
+                    # Links expire (signer_links.SIGN_LINK_DAYS after the last mail).
+                    # A link renewed after it expired gets a new version, so the
+                    # old token stops working for good.
+                    "ALTER TABLE contract_signers ADD COLUMN IF NOT EXISTS link_version INT NOT NULL DEFAULT 0",
+                    "ALTER TABLE contract_signers ADD COLUMN IF NOT EXISTS link_expires_at TIMESTAMPTZ",
+                    # Links mailed before expiry existed: give them a full period from now.
+                    """
+                    UPDATE contract_signers
+                    SET link_expires_at = NOW() + INTERVAL '14 days'
+                    WHERE link_token_hash IS NOT NULL AND link_expires_at IS NULL
+                    """,
+                ):
+                    cursor.execute(statement)
+
+
+def get_signer_id_by_link_hash(token_hash):
+    row = execute_query(
+        "SELECT signer_id FROM contract_signers WHERE link_token_hash = %s;",
+        (token_hash,),
+        fetchone=True,
+    )
+    return row[0] if row else None
+
+
+def record_failed_link_password(signer_id, max_attempts, lock_seconds):
+    """
+    Count a wrong password; lock the link after max_attempts in a row.
+    Returns True if the link is locked now (this attempt locked it).
+    """
+    row = execute_query("""
+        WITH current AS (
+            SELECT signer_id,
+                   CASE WHEN link_locked_until IS NOT NULL AND link_locked_until <= NOW()
+                        THEN 0 ELSE link_failed_attempts END AS attempts
+            FROM contract_signers
+            WHERE signer_id = %s
+            FOR UPDATE
+        )
+        UPDATE contract_signers s
+        SET link_failed_attempts = current.attempts + 1,
+            link_locked_until = CASE
+                WHEN current.attempts + 1 >= %s
+                THEN NOW() + make_interval(secs => %s)
+                WHEN s.link_locked_until <= NOW() THEN NULL
+                ELSE s.link_locked_until
+            END
+        FROM current
+        WHERE s.signer_id = current.signer_id
+        RETURNING s.link_locked_until > NOW();
+    """, (signer_id, max_attempts, lock_seconds), fetchone=True)
+    return bool(row and row[0])
+
+
+def reset_link_password_attempts(signer_id):
+    execute_query("""
+        UPDATE contract_signers
+        SET link_failed_attempts = 0, link_locked_until = NULL
+        WHERE signer_id = %s;
+    """, (signer_id,))
+
+
+
+# --------------------------------------------------
+# SECURITY: unique e-mail + revocable sessions
+# --------------------------------------------------
+
+# --------------------------------------------------
+# PASSWORD RESET
+# --------------------------------------------------
+
+def ensure_password_reset_schema():
+    """Idempotent migration, run at app start: one-time reset tokens (hash only)."""
+    with closing(get_connection()) as conn:
+        with conn:
+            with conn.cursor() as cursor:
+                cursor.execute("""
+                    CREATE TABLE IF NOT EXISTS password_reset_tokens (
+                        token_hash TEXT PRIMARY KEY,
+                        user_id INT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+                        expires_at TIMESTAMPTZ NOT NULL,
+                        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                    );
+                """)
+
+
+def create_password_reset(user_id, token_hash, minutes):
+    """Store a new reset token; older unused tokens of the user stop working."""
+    with closing(get_connection()) as conn:
+        with conn:
+            with conn.cursor() as cursor:
+                cursor.execute(
+                    "DELETE FROM password_reset_tokens WHERE user_id = %s OR expires_at < NOW();",
+                    (user_id,),
+                )
+                cursor.execute(
+                    """
+                    INSERT INTO password_reset_tokens (token_hash, user_id, expires_at)
+                    VALUES (%s, %s, NOW() + make_interval(mins => %s));
+                    """,
+                    (token_hash, user_id, minutes),
+                )
+
+
+def consume_password_reset(token_hash, new_password_hash):
+    """
+    Use a reset token once: set the new password, sign out every session
+    (session_version) and delete the user's tokens. Returns the user_id, or
+    None if the token is unknown or expired.
+    """
+    with closing(get_connection()) as conn:
+        with conn:
+            with conn.cursor() as cursor:
+                cursor.execute(
+                    """
+                    DELETE FROM password_reset_tokens
+                    WHERE token_hash = %s AND expires_at > NOW()
+                    RETURNING user_id;
+                    """,
+                    (token_hash,),
+                )
+                row = cursor.fetchone()
+                if not row:
+                    return None
+                user_id = row[0]
+                cursor.execute(
+                    """
+                    UPDATE users
+                    SET password_hash = %s, session_version = session_version + 1
+                    WHERE user_id = %s;
+                    """,
+                    (new_password_hash, user_id),
+                )
+                cursor.execute("DELETE FROM password_reset_tokens WHERE user_id = %s;", (user_id,))
+                return user_id
+
+
+def ensure_legal_schema():
+    """Idempotent migration, run at app start: Terms / DPA acceptance per user."""
+    with closing(get_connection()) as conn:
+        with conn:
+            with conn.cursor() as cursor:
+                cursor.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS terms_version TEXT;")
+                cursor.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS terms_accepted_at TIMESTAMPTZ;")
+                cursor.execute("ALTER TABLE contracts ADD COLUMN IF NOT EXISTS terms_version TEXT;")
+
+
+# Contract statuses after which nothing more happens (no mails, no SIGNITS).
+FINAL_CONTRACT_STATUSES = ("completed", "signed", "declined", "cancelled", "failed")
+
+
+def delete_user_account(user_id):
+    """
+    GDPR erasure: delete the user and, through ON DELETE CASCADE, their
+    folders, contracts, signers, access tokens and encrypted PDFs. Refuses
+    (returns False) while one of their contracts is still being signed, so
+    no worker acts on rows that disappear. Signed contracts archived at
+    SIGNITS are not touched here.
+    """
+    with closing(get_connection()) as conn:
+        with conn:
+            with conn.cursor() as cursor:
+                cursor.execute(
+                    "SELECT 1 FROM users WHERE user_id = %s FOR UPDATE;", (user_id,)
+                )
+                cursor.execute(
+                    "SELECT COUNT(*) FROM contracts WHERE user_id = %s AND status <> ALL(%s);",
+                    (user_id, list(FINAL_CONTRACT_STATUSES)),
+                )
+                if cursor.fetchone()[0]:
+                    return False
+                cursor.execute("DELETE FROM users WHERE user_id = %s;", (user_id,))
+                return True
+
+
+def purge_finished_guest_contracts(months=12):
+    """
+    Storage limitation (GDPR art. 5(1)(e)): guest contracts (no account, so
+    nobody can delete them) are removed 12 months after they finished, with
+    their signers, tokens and PDFs (ON DELETE CASCADE). Stated in the
+    Privacy Policy (src/legal/content.js). Returns how many were deleted.
+    """
+    with closing(get_connection()) as conn:
+        with conn:
+            with conn.cursor() as cursor:
+                cursor.execute(
+                    """
+                    DELETE FROM contracts
+                    WHERE user_id IS NULL
+                      AND status = ANY(%s)
+                      AND updated_at < NOW() - make_interval(months => %s);
+                    """,
+                    (list(FINAL_CONTRACT_STATUSES), months),
+                )
+                return cursor.rowcount
+
+
+def ensure_security_schema():
+    """Idempotent migration, run at app start."""
+    with closing(get_connection()) as conn:
+        with conn:
+            with conn.cursor() as cursor:
+                # Bumped on logout / password or e-mail change: old session
+                # and remember-me cookies stop working (auth_routes.load_user).
+                cursor.execute(
+                    "ALTER TABLE users ADD COLUMN IF NOT EXISTS session_version INT NOT NULL DEFAULT 0"
+                )
+    # Separate transaction: fails (and is only reported) if duplicates exist.
+    with closing(get_connection()) as conn:
+        with conn:
+            with conn.cursor() as cursor:
+                cursor.execute(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS users_mail_lower ON users (lower(mail))"
+                )

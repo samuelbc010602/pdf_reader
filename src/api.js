@@ -2,7 +2,10 @@ export async function apiFetch(path, options = {}) {
   const method = (options.method || "GET").toUpperCase();
   const headers = new Headers(options.headers || {});
 
-  if (options.body && !headers.has("Content-Type")) {
+  // FormData sets its own multipart Content-Type (with the boundary).
+  const isFormData = typeof FormData !== "undefined" && options.body instanceof FormData;
+
+  if (options.body && !isFormData && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
 
@@ -32,9 +35,13 @@ export async function apiFetch(path, options = {}) {
 
   if (!response.ok) {
     console.error("API error:", response.status, data);
-    throw new Error(
+    const error = new Error(
       data.error || data.description || `Request failed (${response.status})`
     );
+    // Callers can react to specific failures (e.g. a rejected upload's reason).
+    error.status = response.status;
+    error.data = data;
+    throw error;
   }
 
   return data;

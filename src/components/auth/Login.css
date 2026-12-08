@@ -11,10 +11,10 @@
     justify-content: center;
     padding: 40px 24px 20px;
     background:
-      radial-gradient(ellipse at 10% 10%, #e4eaff 0, transparent 42%),
-      radial-gradient(ellipse at 90% 90%, #e4eaff 0, transparent 38%),
-      #f5f7fc;
-    color: #18254a;
+      radial-gradient(ellipse at 10% 10%, #ddf4e6 0, transparent 42%),
+      radial-gradient(ellipse at 90% 90%, #ddf4e6 0, transparent 38%),
+      #f3f3ed;
+    color: #122219;
     font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI",
       sans-serif;
   }
@@ -31,12 +31,12 @@
     width: min(100%, 1000px);
     min-height: 610px;
     overflow: hidden;
-    border: 1px solid rgba(218, 226, 245, 0.9);
+    border: 1px solid rgba(202, 228, 213, 0.9);
     border-radius: 24px;
-    background: #fff;
+    background: #f5f5f2;
     box-shadow:
-      0 30px 80px rgba(36, 56, 111, 0.11),
-      0 5px 18px rgba(36, 56, 111, 0.05);
+      0 30px 80px rgba(27, 51, 37, 0.11),
+      0 5px 18px rgba(27, 51, 37, 0.05);
   }
   
   /* ---------- Left panel ---------- */
@@ -49,7 +49,7 @@
     overflow: hidden;
     padding: 38px;
     color: white;
-    background: linear-gradient(150deg, #405ac0 0%, #273c86 50%, #182958 100%);
+    background: linear-gradient(150deg, #305941 0%, #1f3d2c 50%, #14281c 100%);
   }
   
   .auth-hero::before,
@@ -65,8 +65,8 @@
     height: 420px;
     right: -260px;
     top: 140px;
-    border: 1px solid rgba(255, 255, 255, 0.12);
-    box-shadow: 0 0 0 35px rgba(255, 255, 255, 0.025);
+    border: 1px solid rgba(245, 245, 242, 0.12);
+    box-shadow: 0 0 0 35px rgba(245, 245, 242, 0.025);
   }
   
   .auth-hero::after {
@@ -74,7 +74,7 @@
     height: 250px;
     left: -170px;
     bottom: -160px;
-    background: rgba(115, 145, 255, 0.13);
+    background: rgba(77, 195, 126, 0.13);
     transform: rotate(-25deg);
   }
   
@@ -102,8 +102,8 @@
     flex: 0 0 38px;
     place-items: center;
     border-radius: 11px;
-    background: #fff;
-    color: #3454b4;
+    background: #f5f5f2;
+    color: #29523a;
     font-size: 23px;
     font-weight: 850;
     box-shadow: 0 5px 15px rgba(0, 0, 0, 0.1);
@@ -116,7 +116,7 @@
   .auth-eyebrow {
     display: inline-block;
     margin-bottom: 18px;
-    color: #c4d3ff;
+    color: #bdddca;
     font-size: 10px;
     font-weight: 750;
     letter-spacing: 1.8px;
@@ -131,13 +131,13 @@
   }
   
   .auth-hero h1 span {
-    color: #a9c8ff;
+    color: #9ecdb2;
   }
   
   .auth-hero-content > p {
     max-width: 310px;
     margin: 19px 0 0;
-    color: #d6e0ff;
+    color: #d1e8da;
     font-size: 14px;
     line-height: 1.8;
   }
@@ -160,7 +160,7 @@
     height: 185px;
     padding: 30px 20px;
     border-radius: 12px;
-    background: linear-gradient(145deg, #fff, #e2eaff);
+    background: linear-gradient(145deg, #f5f5f2, #dfeee5);
     box-shadow: 12px 18px 35px rgba(0, 0, 0, 0.18);
   }
   
@@ -168,7 +168,7 @@
     height: 8px;
     margin-bottom: 11px;
     border-radius: 5px;
-    background: #c7d6ff;
+    background: #c0dfcd;
   }
   
   .paper-line-short {
@@ -181,12 +181,12 @@
   
   .auth-paper .paper-line:first-child {
     height: 11px;
-    background: #9eb7ff;
+    background: #92c7a8;
   }
   
   .paper-signature {
     margin-top: 13px;
-    color: #4b72dc;
+    color: #2f6e49;
     font-size: 36px;
     line-height: 1;
   }
@@ -199,9 +199,9 @@
     width: 55px;
     height: 62px;
     place-items: center;
-    border: 3px solid #dce6ff;
+    border: 3px solid #d7ebe0;
     border-radius: 16px 16px 20px 20px;
-    background: linear-gradient(145deg, #72a1ff, #3563d3);
+    background: linear-gradient(145deg, #4bc37d, #2b6242);
     color: white;
     font-size: 25px;
     font-weight: 800;
@@ -213,7 +213,7 @@
     display: flex;
     align-items: center;
     gap: 9px;
-    color: #c6d4ff;
+    color: #bfdecc;
     font-size: 11px;
   }
   
@@ -237,14 +237,14 @@
   .auth-mobile-brand {
     display: none;
     margin-bottom: 28px;
-    color: #24376e;
+    color: #1b3325;
   }
   
   .auth-tabs {
     display: grid;
     grid-template-columns: 1fr 1fr;
     margin-bottom: 34px;
-    border-bottom: 1px solid #e6eaf3;
+    border-bottom: 1px solid #edede6;
   }
   
   .auth-tab {
@@ -252,7 +252,7 @@
     padding: 13px 6px 15px;
     border: 0;
     background: transparent;
-    color: #8792ad;
+    color: #4a5d52;
     font: inherit;
     font-size: 13px;
     font-weight: 650;
@@ -261,11 +261,11 @@
   }
   
   .auth-tab:hover {
-    color: #3558c5;
+    color: #2c5a3f;
   }
   
   .auth-tab.selected {
-    color: #24376e;
+    color: #1b3325;
   }
   
   .auth-tab.selected::after {
@@ -275,7 +275,7 @@
     left: 0;
     height: 3px;
     border-radius: 4px 4px 0 0;
-    background: #4776f5;
+    background: #2d8753;
     content: "";
   }
   
@@ -290,15 +290,15 @@
     margin-bottom: 13px;
     place-items: center;
     border-radius: 11px;
-    background: #edf2ff;
-    color: #3d65d5;
+    background: #f1f1ec;
+    color: #2d6544;
     font-size: 20px;
     font-weight: 700;
   }
   
   .auth-heading h2 {
     margin: 0;
-    color: #18254a;
+    color: #122219;
     font-size: clamp(24px, 2.6vw, 31px);
     font-weight: 760;
     letter-spacing: -1px;
@@ -308,7 +308,7 @@
   .auth-heading p {
     max-width: 370px;
     margin: 10px 0 0;
-    color: #77829d;
+    color: #425148;
     font-size: 13px;
     line-height: 1.7;
   }
@@ -328,7 +328,7 @@
   }
   
   .auth-field label {
-    color: #253354;
+    color: #19281f;
     font-size: 12px;
     font-weight: 700;
   }
@@ -340,9 +340,9 @@
     align-items: center;
     gap: 11px;
     padding: 0 14px;
-    border: 1px solid #dce3f1;
+    border: 1px solid #eaeae2;
     border-radius: 10px;
-    background: #fff;
+    background: #f5f5f2;
     transition:
       border-color 160ms ease,
       box-shadow 160ms ease,
@@ -350,9 +350,9 @@
   }
   
   .auth-input-wrap:focus-within {
-    border-color: #6086f5;
-    background: #fff;
-    box-shadow: 0 0 0 4px rgba(73, 113, 239, 0.11);
+    border-color: #38a766;
+    background: #f5f5f2;
+    box-shadow: 0 0 0 4px rgba(43, 130, 79, 0.11);
   }
   
   .auth-input-icon {
@@ -360,7 +360,7 @@
     width: 17px;
     flex: 0 0 17px;
     place-items: center;
-    color: #8795b4;
+    color: #4d6657;
     font-size: 17px;
     font-weight: 700;
   }
@@ -373,13 +373,13 @@
     border: 0;
     outline: none;
     background: transparent;
-    color: #243354;
+    color: #18281f;
     font: inherit;
     font-size: 13px;
   }
   
   .auth-input-wrap input::placeholder {
-    color: #a4aec3;
+    color: #6f8e7c;
   }
   
   .auth-password-toggle {
@@ -387,7 +387,7 @@
     padding: 5px 0 5px 5px;
     border: 0;
     background: transparent;
-    color: #5975bc;
+    color: #375d47;
     font: inherit;
     font-size: 11px;
     font-weight: 650;
@@ -395,11 +395,11 @@
   }
   
   .auth-password-toggle:hover {
-    color: #244ab5;
+    color: #235136;
   }
   
   .auth-hint {
-    color: #8993a9;
+    color: #4a5950;
     font-size: 11px;
     line-height: 1.5;
   }
@@ -408,7 +408,7 @@
     display: flex;
     align-items: flex-start;
     gap: 9px;
-    color: #18254a;
+    color: #122219;
     font-size: 13px;
     cursor: pointer;
   }
@@ -418,7 +418,7 @@
     height: 15px;
     margin: 2px 0 0;
     flex-shrink: 0;
-    accent-color: #3654d1;
+    accent-color: #2c6142;
     cursor: pointer;
   }
 
@@ -430,7 +430,7 @@
   }
 
   .auth-remember small {
-    color: #8993a9;
+    color: #4a5950;
     font-size: 11px;
     font-weight: 400;
   }
@@ -444,7 +444,7 @@
     padding: 11px 12px;
     border: 1px solid #f5d2d2;
     border-radius: 9px;
-    background: #fff5f5;
+    background: #f3f3ee;
     color: #a52b35;
     font-size: 12px;
     line-height: 1.5;
@@ -473,13 +473,13 @@
     padding: 12px 18px;
     border: 0;
     border-radius: 10px;
-    background: linear-gradient(100deg, #4778f5, #3867e7);
+    background: linear-gradient(100deg, #2d8753, #287147);
     color: white;
     font: inherit;
     font-size: 13px;
     font-weight: 700;
     cursor: pointer;
-    box-shadow: 0 7px 16px rgba(60, 101, 225, 0.19);
+    box-shadow: 0 7px 16px rgba(43, 109, 70, 0.19);
     transition:
       transform 160ms ease,
       box-shadow 160ms ease,
@@ -488,7 +488,7 @@
   
   .auth-submit:hover:not(:disabled) {
     transform: translateY(-1px);
-    box-shadow: 0 10px 22px rgba(60, 101, 225, 0.27);
+    box-shadow: 0 10px 22px rgba(43, 109, 70, 0.27);
     filter: brightness(1.04);
   }
   
@@ -509,7 +509,7 @@
     align-items: center;
     gap: 12px;
     margin: 26px 0 19px;
-    color: #a0a9bd;
+    color: #698374;
     font-size: 9px;
     font-weight: 650;
     letter-spacing: 0.8px;
@@ -520,7 +520,7 @@
   .auth-divider > span:last-child {
     height: 1px;
     flex: 1;
-    background: #e9edf5;
+    background: #eeeee8;
   }
   
   .auth-switch {
@@ -530,7 +530,7 @@
     justify-content: center;
     gap: 5px;
     margin: 0;
-    color: #77829b;
+    color: #425048;
     font-size: 12px;
     text-align: center;
   }
@@ -539,7 +539,7 @@
     padding: 3px;
     border: 0;
     background: transparent;
-    color: #3965d9;
+    color: #2b6744;
     font: inherit;
     font-weight: 750;
     cursor: pointer;
@@ -555,7 +555,7 @@
     justify-content: center;
     gap: 8px;
     margin-top: 31px;
-    color: #8490a9;
+    color: #48594f;
     font-size: 10px;
     line-height: 1.5;
     text-align: center;
@@ -568,7 +568,7 @@
     flex: 0 0 18px;
     place-items: center;
     border-radius: 6px;
-    background: #eaf5ef;
+    background: #eeeee8;
     color: #358967;
     font-size: 11px;
     font-weight: 800;
@@ -576,7 +576,7 @@
   
   .auth-copyright {
     margin: 18px 0 0;
-    color: #96a0b6;
+    color: #5d7366;
     font-size: 10px;
     text-align: center;
   }
@@ -663,3 +663,326 @@
     color: #000;
   }
   
+/* Terms / Privacy links under the card. */
+.auth-legal {
+  margin-top: 8px;
+  color: #5d7366;
+}
+
+/* "Forgot password?" link under the password field. */
+.auth-forgot {
+  align-self: flex-start;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #246d42;
+  font: inherit;
+  font-size: 13px;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.auth-info {
+  padding: 11px 12px;
+  border: 1px solid #cfe3d6;
+  border-radius: 9px;
+  background: #eef5f0;
+  color: #1d4f32;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+
+/* ==========================================================
+   Fit the viewport: the login fills the screen without
+   scrolling (the overlay only scrolls on very short screens).
+   ========================================================== */
+
+.login-overlay .auth-page,
+.auth-page {
+  height: 100dvh;
+  min-height: 0;
+  max-height: none;
+  padding: clamp(12px, 3vh, 32px) 24px clamp(8px, 1.5vh, 16px);
+  /* #root centres text globally; the form reads better left-aligned. */
+  text-align: left;
+}
+
+.auth-card {
+  position: relative;
+  /* Grows with its content up to the screen height. */
+  min-height: min(600px, 100%);
+  height: auto;
+  max-height: 100%;
+  flex: 0 1 auto;
+}
+
+.auth-hero {
+  padding: clamp(24px, 4vh, 38px) 34px;
+}
+
+/* The global h1/h2 colours (index.css) must not override the panel. */
+.auth-hero h1 {
+  color: #f5f5f2;
+  margin: 0;
+}
+
+.auth-hero h1 span {
+  color: #9ecdb2;
+}
+
+.auth-brand .wordmark {
+  font-size: 26px;
+}
+
+.auth-mobile-brand {
+  justify-content: flex-start;
+}
+
+.auth-mobile-brand .wordmark {
+  font-size: 24px;
+}
+
+.auth-hero-content {
+  margin: 0;
+}
+
+.auth-document-art {
+  margin-top: clamp(8px, 2.5vh, 25px);
+}
+
+.auth-main {
+  position: relative;
+  justify-content: center;
+  overflow-y: auto;
+  padding: clamp(20px, 4vh, 40px) clamp(28px, 5vw, 60px);
+}
+
+/* Close button: top-right corner of the form panel. */
+.auth-cancel {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  display: grid;
+  width: 34px;
+  height: 34px;
+  place-items: center;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: #4a5d52;
+  font-size: 16px;
+  cursor: pointer;
+  transition: background 160ms ease, color 160ms ease;
+}
+
+.auth-cancel:hover {
+  background: #e9eee9;
+  color: #122219;
+}
+
+.auth-tabs {
+  margin-bottom: clamp(14px, 3vh, 26px);
+}
+
+.auth-heading {
+  margin-bottom: clamp(14px, 2.5vh, 22px);
+}
+
+.auth-heading-icon {
+  display: none;
+}
+
+.auth-heading h2 {
+  color: #122219;
+  margin: 0;
+}
+
+.auth-form {
+  gap: clamp(11px, 1.8vh, 16px);
+}
+
+.auth-field {
+  gap: 6px;
+}
+
+.auth-input-wrap {
+  height: 46px;
+  background: #fbfbf8;
+}
+
+.auth-input-wrap:focus-within {
+  background: #ffffff;
+}
+
+/* "Remember me" and "Forgot password?" on one row. */
+.auth-remember small {
+  display: none;
+}
+
+.auth-divider {
+  margin: clamp(12px, 2.4vh, 22px) 0 clamp(8px, 1.6vh, 14px);
+}
+
+.auth-security {
+  margin-top: clamp(10px, 2vh, 20px);
+}
+
+.auth-copyright {
+  display: none;
+}
+
+.auth-legal {
+  margin-top: clamp(6px, 1.2vh, 12px);
+}
+
+/* Short screens (laptops): drop the decoration first. */
+@media (max-height: 760px) {
+  .auth-document-art,
+  .auth-divider,
+  .auth-security {
+    display: none;
+  }
+
+  .auth-switch {
+    margin-top: 12px;
+  }
+}
+
+@media (max-width: 760px) {
+  .auth-page,
+  .login-overlay .auth-page {
+    justify-content: center;
+    padding: 12px;
+  }
+
+  .auth-card {
+    height: auto;
+    max-height: 100%;
+  }
+
+  .auth-main {
+    padding: 22px 22px 20px;
+  }
+
+  .auth-mobile-brand {
+    margin-bottom: 16px;
+  }
+
+  .auth-tabs {
+    margin-bottom: 16px;
+  }
+
+  .auth-heading h2 {
+    font-size: 24px;
+  }
+
+  .auth-heading p {
+    font-size: 12.5px;
+  }
+
+  .auth-divider,
+  .auth-security {
+    display: none;
+  }
+
+  .auth-switch {
+    margin-top: 14px;
+  }
+}
+
+/* Very short screens: let the overlay scroll rather than clip. */
+@media (max-height: 560px) {
+  .auth-page,
+  .login-overlay .auth-page {
+    height: auto;
+    min-height: 100dvh;
+  }
+
+  .auth-card {
+    height: auto;
+  }
+}
+
+.auth-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+
+.auth-row .auth-remember {
+  align-items: center;
+}
+
+.auth-row .auth-remember input {
+  margin: 0;
+}
+
+.auth-row .auth-forgot {
+  align-self: center;
+}
+
+/* Centre the form, but never clip its top when it is taller than the
+   panel (justify-content: center would): flexible spacers instead. */
+.auth-main {
+  justify-content: flex-start;
+}
+
+.auth-main::before,
+.auth-main::after {
+  content: "";
+  flex: 1 0 0;
+}
+
+/* The registration form has more fields: tighter on shorter screens. */
+@media (max-height: 820px) {
+  .auth-main--register .auth-heading p,
+  .auth-main--register .auth-hint {
+    display: none;
+  }
+
+  .auth-main--register .auth-heading {
+    margin-bottom: 12px;
+  }
+
+  .auth-main--register .auth-form {
+    gap: 10px;
+  }
+
+  .auth-main--register .auth-input-wrap {
+    height: 42px;
+  }
+
+  .auth-main--register .auth-tabs {
+    margin-bottom: 12px;
+  }
+}
+
+.auth-contents {
+  display: contents;
+}
+
+.auth-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.auth-pair .auth-hint {
+  grid-column: 1 / -1;
+}
+
+/* Registering logs in with "remember me" on; the checkbox is login-only. */
+.auth-row--register {
+  display: none;
+}
+
+@media (max-width: 760px) {
+  .auth-pair {
+    display: flex;
+    flex-direction: column;
+    gap: inherit;
+  }
+}

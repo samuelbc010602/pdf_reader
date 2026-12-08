@@ -1,0 +1,12 @@
+import { launch, shot, openEditor } from "./editor_lib.mjs";
+const { browser, page, log } = await launch();
+await openEditor(page);
+const t = Date.now();
+await page.locator(".pdf-empty-primary").click();
+await page.locator(".pdf-editor__designer [class*=pdfme-designer-plugin]").first().waitFor({ timeout: 30000 });
+console.log("editor ready ms", Date.now() - t);
+await page.waitForTimeout(1000);
+await shot(page, "02_new_editor");
+console.log(await page.evaluate(() => [...document.querySelectorAll("[class*=pdfme-designer-plugin]")].map(e => e.className + " | " + e.tagName + " | " + JSON.stringify(e.getBoundingClientRect()))));
+console.log(log);
+await browser.close();

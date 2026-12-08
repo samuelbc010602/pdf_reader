@@ -1,0 +1,19 @@
+# Build context for deploy/web.Dockerfile (the frontend). The backend has
+# its own context and .dockerignore.
+node_modules
+dist
+dist-ssr
+backend
+test_api
+.git
+.env
+*.local
+.vscode
+.idea
+.DS_Store
+
+# Server-only data (deploy)
+backups
+secrets
+dump.rdb
+*.docx

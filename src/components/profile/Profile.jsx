@@ -9,11 +9,14 @@ import {
   FaLock,
   FaSignOutAlt,
   FaCheck,
+  FaTrashAlt,
 } from "react-icons/fa";
 
 import { AuthContext, NavigationContext } from "@/contexts";
 import { apiFetch } from "@/api";
 import { LANGUAGES, useI18n } from "@/i18n";
+import { confirmDialog } from "@/components/dialog/dialog";
+import { LegalLinks } from "@/legal/LegalLinks";
 import "./Profile.css";
 
 const MIN_PASSWORD_LENGTH = 12;
@@ -53,6 +56,9 @@ export default function Profile({ onClose }) {
   const [passwordState, passwordActions] = useSectionState();
 
   const [loggingOut, setLoggingOut] = useState(false);
+
+  const [deletePassword, setDeletePassword] = useState("");
+  const [deleteState, deleteActions] = useSectionState();
 
   if (!user) return null;
 
@@ -158,6 +164,30 @@ export default function Profile({ onClose }) {
       passwordActions.done();
     } catch (err) {
       passwordActions.fail(errorText(err, "Could not change your password."));
+    }
+  };
+
+  // GDPR erasure: deletes the account, its contracts and stored PDFs.
+  const deleteAccount = async (event) => {
+    event.preventDefault();
+    const confirmed = await confirmDialog({
+      title: t("Delete your account?"),
+      message: t("Your account, all your contracts, signers and stored documents are deleted permanently. Download any signed documents you need first. This cannot be undone."),
+      confirmLabel: t("Delete account"),
+      tone: "danger",
+    });
+    if (!confirmed) return;
+
+    deleteActions.start();
+    try {
+      await apiFetch("/api/profile/delete", {
+        method: "POST",
+        body: JSON.stringify({ password: deletePassword }),
+      });
+      setUser(null);
+      navigateTo("editor");
+    } catch (err) {
+      deleteActions.fail(errorText(err, "Could not delete your account."));
     }
   };
 
@@ -384,6 +414,43 @@ export default function Profile({ onClose }) {
             {renderStatus(passwordState, t("Password changed"))}
           </form>
         </section>
+
+        {/* Delete account */}
+        <section className="profile-card profile-card--danger">
+          <h2>
+            <FaTrashAlt /> {t("Delete account")}
+          </h2>
+          <p className="profile-card__hint">
+            {t("Permanently deletes your account, contracts and stored documents. Signed contracts archived by SIGNITS are kept there as part of the signing.")}
+          </p>
+
+          <form onSubmit={deleteAccount} className="profile-form">
+            <label className="profile-field">
+              <span>{t("Current password")}</span>
+              <input
+                type="password"
+                value={deletePassword}
+                autoComplete="current-password"
+                required
+                onChange={(e) => {
+                  setDeletePassword(e.target.value);
+                  deleteActions.reset();
+                }}
+              />
+            </label>
+
+            <div className="profile-actions">
+              <button
+                type="submit"
+                className="profile-button profile-button--danger"
+                disabled={deleteState.saving || !deletePassword}
+              >
+                {deleteState.saving ? t("Deleting...") : t("Delete account")}
+              </button>
+            </div>
+            {renderStatus(deleteState)}
+          </form>
+        </section>
       </div>
 
       <div className="profile-logout">
@@ -396,6 +463,8 @@ export default function Profile({ onClose }) {
           <FaSignOutAlt /> {loggingOut ? t("Logging out...") : t("Log out")}
         </button>
       </div>
+
+      <LegalLinks className="profile-legal" />
     </div>
   );
 }

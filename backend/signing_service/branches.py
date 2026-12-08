@@ -1,3 +1,4 @@
+import os
 from datetime import timedelta, timezone
 import asyncio
 from celery_app import celery
@@ -8,7 +9,43 @@ from api_handlers.signits_handle import *
 from signing_service.mcp_handlers import *
 from signing_service.mcp_handlers import handle_signer_branch
 from signing_service.utils import *
-from signing_service.signature_proof import split_signed_pdf_file
+from signing_service.signature_proof import split_signed_pdf_bytes
+from signing_service.signer_links import ensure_sign_link, mitid_return_url, mitid_done_url
+from document_store import (
+    save_pdf,
+    attach_to_contract,
+    delete_contract_documents,
+    purge_expired_documents,
+)
+
+
+# Signers get a link to the signing page (/sign/<token>) instead of the PDF
+# as an attachment. Set EMAIL_REPLY_FALLBACK=true to go back to mailing the
+# PDF and picking the signed reply up from Gmail.
+EMAIL_REPLY_FALLBACK = os.getenv("EMAIL_REPLY_FALLBACK", "false").lower() == "true"
+
+# How often a signer waiting on the signing page is looked at by the beat
+# (nothing to poll: the page submits directly).
+LINK_IDLE_RECHECK_SECONDS = 600
+
+# A submission (LLM check + SIGNITS) is retried by the beat if it has not
+# finished after this long (lost task / dead worker), or this long after a
+# failure (e.g. SIGNITS unreachable).
+SUBMISSION_LEASE_SECONDS = 600
+SUBMISSION_RETRY_SECONDS = 60
+
+
+def _handle_stuck_submission(signer, signer_id, contract_id, signits_contract_id):
+  """Beat: a submission never finished or failed: run it again."""
+  if not signer.get("received_pdf_path"):
+    update_signer(signer_id, status="awaiting_email", error="Submission lost; waiting for a new one.")
+    refresh_contract_status(signer["contract_id"])
+    return {"status": "awaiting_email"}
+  return _handle_submitting_to_signits(
+      signer, signer_id, contract_id, signer["received_pdf_path"],
+      # The LLM check already ran if it left a result.
+      skip_llm=bool(signer.get("llm_status")),
+  )
 
 
 # called from send_contract route
@@ -34,12 +71,13 @@ def send_contract_task(
     reminders_enabled=False,
     reminder_interval_days=3,
     notify_sender=False,
+    signer_password_hash=None,
+    terms_version=None,
 ):
   signSamePdf = str(signSamePdf).lower() == "true"
   waitForPdfApproval = str(waitForPdfApproval).lower() == "true"
-  # Logged-in senders pass their id; otherwise look it up (None for guests).
-  if user_id is None:
-    user_id = get_userid(name, mail)
+  # Only the route decides the owner (the logged-in user, or None for
+  # guests). Never derive it from the sender's name/mail in the form.
 
   if not signers:
     raise ValueError(
@@ -70,6 +108,10 @@ def send_contract_task(
         f"send_contract_task -> create_contract_in_db failed: {exc}"
     ) from exc
 
+  # The upload was stored before the contract existed: link it now so it is
+  # deleted together with the contract's other working PDFs.
+  attach_to_contract(pdf_path, contract_id)
+
   # All mails for this contract use the sender's site language.
   update_contract(
       contract_id,
@@ -78,6 +120,10 @@ def send_contract_task(
       reminder_interval_days=int(reminder_interval_days),
       notify_sender=bool(notify_sender),
       app_base_url=app_base_url,
+      signer_password_hash=signer_password_hash or None,
+      # Terms / DPA version the sender accepted (account signup or, for a
+      # guest, the send dialog).
+      terms_version=terms_version,
   )
 
   # Guest sender (no account): mail a link to a dashboard for this contract.
@@ -113,7 +159,8 @@ def send_contract_task(
 
     try:
       signits_contract_id = send_to_signits(
-          sign_method, signer_names, signer_mails, pdf_path, title
+          sign_method, signer_names, signer_mails, pdf_path, title,
+          redirect_url=mitid_done_url(app_base_url, language),
       )
       update_contract_with_signits_id(contract_id, signits_contract_id)
     except Exception as exc:
@@ -121,6 +168,9 @@ def send_contract_task(
           f"send_contract_task -> waitForPdfApproval=False (Direct Signits send)"
           f" failed: {exc}"
       ) from exc
+
+    # SIGNITS now holds the document; our working copy is no longer needed.
+    delete_contract_documents(contract_id)
 
   return {
       "contract_id": contract_id,
@@ -163,41 +213,45 @@ def request_signer(signer_id, input_pdf_path=None, check_claim=True,
       }
   print("trying to send")
   try:
+    # pdf_path is a document reference ("doc:<id>"), see document_store.py.
     if input_pdf_path != None:
-      # Use the PDF signed by the previous signer.
+      # signSamePdf: the PDF signed by the previous signer (or a resend of
+      # exactly what this signer got before).
       pdf_path = input_pdf_path
-    elif signits_contract_id != "NO_ID":
-      pdf_path = download_signits_pdf(int(signits_contract_id), contract_id)
-      # Send only the document, not Signits' signature proof page.
-      pdf_path, _ = split_signed_pdf_file(pdf_path)
     else:
-      # First signer: use the original uploaded PDF.
+      # Everyone else signs the original uploaded PDF.
       pdf_path = signer["pdf_path"]
-    print("sending pdf for signing")
-    send_pdf_for_signing(
-        pdf_path,
-        signer["title"],
-        signer["sender_name"],
-        signer["sender_mail"],
-        signer["sign_method"],
-        signer["signer_name"],
-        signer["signer_mail"],
-        signer["mail_reference"],
-        retry_reason=retry_reason,
-        attempt=(signer.get("retries") or 0) + 1,
-        reminder=reminder,
-        language=signer.get("language") or "en",
-    )
+    print("sending signing request")
+    if EMAIL_REPLY_FALLBACK:
+      send_pdf_for_signing(
+          pdf_path,
+          signer["title"],
+          signer["sender_name"],
+          signer["sender_mail"],
+          signer["sign_method"],
+          signer["signer_name"],
+          signer["signer_mail"],
+          signer["mail_reference"],
+          retry_reason=retry_reason,
+          attempt=(signer.get("retries") or 0) + 1,
+          reminder=reminder,
+          language=signer.get("language") or "en",
+      )
+    else:
+      send_signing_link(
+          ensure_sign_link(signer),
+          signer["title"],
+          signer["sender_name"],
+          signer["signer_name"],
+          signer["signer_mail"],
+          reminder=reminder,
+          password_required=bool(signer.get("signer_password_hash")),
+          language=signer.get("language") or "en",
+      )
     
-    update_contract(
-      contract_id,
-      pdf_path=pdf_path
-    )
-
     update_signer(
         signer_id,
         status="awaiting_email",
-        signits_contract_id=signits_contract_id,
         sent_pdf_path=pdf_path,
         mail_sent_at=utc_now(),
         next_check_at=utc_now() + timedelta(seconds=EMAIL_POLL_INTERVAL),
@@ -240,6 +294,15 @@ def _handle_awaiting_email_stage(
     signer, signer_id, contract_id, signits_contract_id
 ):
   print("in _handle_awaiting_email_stage")
+  if not EMAIL_REPLY_FALLBACK:
+    # The signing page submits directly (process_signer_submission); there
+    # is no mailbox to poll.
+    update_signer(
+        signer_id,
+        next_check_at=utc_now() + timedelta(seconds=LINK_IDLE_RECHECK_SECONDS),
+        last_checked_at=utc_now(),
+    )
+    return {"status": "awaiting_signing_page"}
   try:
     received_pdf, message_id = check_for_signed_pdf(
         signer["signer_mail"], signer["mail_reference"],retries=signer["retries"]
@@ -267,7 +330,9 @@ def _handle_awaiting_email_stage(
   else:
     if signer["sanity_check"]:
       try:
-        ok, reason = validate_received_pdf(signer["pdf_path"], received_pdf)
+        ok, reason = validate_received_pdf(
+            signer.get("sent_pdf_path") or signer["pdf_path"], received_pdf
+        )
       except Exception as exc:
         print(f"sanity check crashed for signer {signer_id}: {exc}")
         ok, reason = False, "unreadable"
@@ -283,21 +348,28 @@ def _handle_awaiting_email_stage(
 
         return request_signer(
             signer_id,
-            signer["pdf_path"],
+            signer.get("sent_pdf_path") or signer["pdf_path"],
             check_claim=False,
             retry_reason=reason,
         )
-      
+
+    # Only a reply that passed the checks is stored (encrypted, in the DB).
+    received_pdf = save_pdf(
+        received_pdf, "received", contract_id=contract_id, signer_id=signer_id
+    )
+
     update_signer(
         signer_id,
         status="submitting_eid",
         received_pdf_path=received_pdf,
+
         mail_message_id=message_id,
         email_received_at=_mail_received_at(message_id),
         # New stage (MitID): its own reminders.
         reminder_count=0,
         last_reminder_at=None,
-        next_check_at=(utc_now() + timedelta(seconds=EID_POLL_INTERVAL)),
+        # Lease: the beat retries only if this never finishes.
+        next_check_at=(utc_now() + timedelta(seconds=SUBMISSION_LEASE_SECONDS)),
         last_checked_at=utc_now(),
         error=None,
     )
@@ -389,8 +461,15 @@ def _handle_submitting_to_signits(signer, signer_id, contract_id, received_pdf,
         signer["mail_reference"],
         send_email=False,
         return_signers=True,
+        redirect_url=mitid_return_url(signer),
     )
     update_contract_with_signits_id(contract_id, signits_contract_id)
+
+    # The signing page sends the signer straight on to MitID with this URL.
+    update_signer(
+        signer_id,
+        eid_sign_url=find_sign_url(signits_signers, signer["signer_mail"]),
+    )
 
     send_eid_invitation(signer, signits_contract_id, signits_signers)
 
@@ -414,10 +493,11 @@ def _handle_submitting_to_signits(signer, signer_id, contract_id, received_pdf,
         f"_handle_submitting_to_signits [Signer ID: {signer_id}] Branch"
         f" Exception: {exc}"
     )
+    print(f"[ERROR] {detailed_error}", flush=True)
     update_signer(
         signer_id,
-        status="awaiting_eid_approval",
-        next_check_at=(utc_now() + timedelta(seconds=EID_POLL_INTERVAL)),
+        status="submitting_eid",
+        next_check_at=(utc_now() + timedelta(seconds=SUBMISSION_RETRY_SECONDS)),
         error=detailed_error,
     )
     refresh_contract_status(signer["contract_id"])
@@ -441,16 +521,26 @@ def _handle_awaiting_user_confirmation_stage(
       )
       return {"status": "still waiting to proceed"}
     else:
+      if signer.get("received_pdf_path") and not EMAIL_REPLY_FALLBACK:
+        # The sender approved the PDF the signer submitted: continue to MitID
+        # with it (the signer does not have to submit again).
+        update_signer(
+            signer_id, status="submitting_eid", error=None,
+            next_check_at=utc_now() + timedelta(seconds=SUBMISSION_LEASE_SECONDS),
+        )
+        return _handle_submitting_to_signits(
+            signer, signer_id, contract_id, signer["received_pdf_path"],
+            skip_llm=True,
+        )
+      # Email-reply fallback: the same reply is picked up again, so it must
+      # not be stopped by the LLM check a second time.
+      update_contract(contract_id, llm_check=False)
       update_signer(
           signer_id,
           status="awaiting_email",
           signits_contract_id=signits_contract_id,
           next_check_at=(utc_now() + timedelta(seconds=EID_POLL_INTERVAL)),
           error=None
-      )
-      update_contract(
-        contract_id,
-        llm_check=False
       )
       return {"status": f"got confirmation for contract_id {contract_id} for signer {signer_id} and setting llm_check to false"}
       
@@ -501,13 +591,19 @@ def _handle_awaiting_eid_approval_stage(
 
   if contract.get("status") == "signed" and contract.get("signed_pdf_ready"):
     try:
-      signed_pdf = download_signits_pdf(
-          signer["signits_contract_id"], signer["mail_reference"]
-      )
-      # Signits appends a "Signeringsbevis" page. Keep it aside (it stays
-      # available from Signits per signer) and pass on only the document,
-      # so the next signer does not sign the previous proofs.
-      signed_pdf, _proof_pdf = split_signed_pdf_file(signed_pdf)
+      # Signits archives the signed PDF; the dashboard fetches it from there.
+      # We only keep a working copy when the next signer must sign this
+      # same PDF. Signits appends a "Signeringsbevis" page: pass on only the
+      # document, so the next signer does not sign the previous proofs.
+      signed_pdf = None
+      if signer["ordering_matters"] and (
+          signer.get("signsamepdf") or signer.get("signSamePdf")
+      ):
+        signed_bytes = download_signits_pdf(signer["signits_contract_id"])
+        document_pdf, _proof_pdf = split_signed_pdf_bytes(signed_bytes)
+        signed_pdf = save_pdf(
+            document_pdf, "signed", contract_id=contract_id, signer_id=signer_id
+        )
       update_past_contracts(contract_id, signer["signits_contract_id"])
 
       update_signer(
@@ -527,8 +623,9 @@ def _handle_awaiting_eid_approval_stage(
       refresh_contract_status(signer["contract_id"])
       notify_sender_of(signer["contract_id"], "completed")
       _trigger_next_signer_if_needed(signer, contract_id, signed_pdf)
+      cleanup_if_contract_completed(signer["contract_id"])
 
-      return {"status": "completed", "signed_pdf_path": signed_pdf}
+      return {"status": "completed", "signer_id": signer_id}
     except Exception as exc:
       detailed_error = (
           f"_handle_awaiting_eid_approval_stage [Signer ID: {signer_id}] PDF"
@@ -609,7 +706,8 @@ def resend_signer_task(signer_id, kind, previous_status):
           signer_id,
           signer.get("sent_pdf_path") or signer["pdf_path"],
           check_claim=False,
-          reminder=True,
+          # Still waiting: a reminder. After a decline/failure: a new request.
+          reminder=(previous_status == "awaiting_email"),
       )
 
     if kind == "eid":
@@ -738,18 +836,30 @@ def send_signer_reminder_task(signer_id, status):
 
   try:
     if status == "awaiting_email":
-      send_pdf_for_signing(
-          signer.get("sent_pdf_path") or signer["pdf_path"],
-          signer["title"],
-          signer["sender_name"],
-          signer["sender_mail"],
-          signer["sign_method"],
-          signer["signer_name"],
-          signer["signer_mail"],
-          signer["mail_reference"],
-          reminder=True,
-          language=signer.get("language") or "en",
-      )
+      if EMAIL_REPLY_FALLBACK:
+        send_pdf_for_signing(
+            signer.get("sent_pdf_path") or signer["pdf_path"],
+            signer["title"],
+            signer["sender_name"],
+            signer["sender_mail"],
+            signer["sign_method"],
+            signer["signer_name"],
+            signer["signer_mail"],
+            signer["mail_reference"],
+            reminder=True,
+            language=signer.get("language") or "en",
+        )
+      else:
+        send_signing_link(
+            ensure_sign_link(signer),
+            signer["title"],
+            signer["sender_name"],
+            signer["signer_name"],
+            signer["signer_mail"],
+            reminder=True,
+            password_required=bool(signer.get("signer_password_hash")),
+            language=signer.get("language") or "en",
+        )
       increment_mail_sent_count(signer_id)
 
     elif status == "awaiting_eid_approval":
@@ -763,3 +873,63 @@ def send_signer_reminder_task(signer_id, status):
   except Exception as exc:
     print(f"[WARN] Reminder for signer {signer_id} failed: {exc}", flush=True)
     return {"status": "failed", "error": str(exc)}
+
+
+
+# --------------------------------------------------
+# Working PDF cleanup
+# --------------------------------------------------
+
+def cleanup_if_contract_completed(contract_id):
+  """
+  Once every signer has signed, SIGNITS holds the signed contract: delete
+  our encrypted working PDFs. Never raises (the daily purge is the backup).
+  """
+  try:
+    row = execute_query(
+        "SELECT status FROM contracts WHERE contract_id = %s;",
+        (contract_id,),
+        fetchone=True,
+    )
+    if row and str(row[0]).lower() in ("completed", "signed"):
+      delete_contract_documents(contract_id)
+  except Exception as exc:
+    print(f"[WARN] cleanup_if_contract_completed({contract_id}) failed: {exc}", flush=True)
+
+
+@celery.task(name="signing.purge_expired_documents")
+def purge_expired_documents_task():
+  """
+  Beat (daily): delete working PDFs of finished, stale or orphaned
+  contracts, and guest contracts finished more than 12 months ago.
+  """
+  deleted = purge_expired_documents()
+  print(f"Purged {deleted} expired working PDF(s)", flush=True)
+  guest_contracts = purge_finished_guest_contracts()
+  if guest_contracts:
+    print(f"Deleted {guest_contracts} finished guest contract(s) older than 12 months", flush=True)
+  return {"deleted": deleted, "guest_contracts": guest_contracts}
+
+
+
+# --------------------------------------------------
+# Signing page submission
+# --------------------------------------------------
+
+@celery.task(name="signing.process_signer_submission")
+def process_signer_submission(signer_id):
+  """
+  The signer submitted a PDF on the signing page (routes/signer_routes.py
+  already checked it, stored it and moved the signer to submitting_eid).
+  Run the optional LLM check and create the SIGNITS contract.
+  """
+  signer = get_signer(signer_id)
+  if not signer or signer["status"] != "submitting_eid":
+    return {"status": "skipped"}
+
+  signer["llm_check"] = conv_bool(signer["llm_check"])
+  result = _handle_submitting_to_signits(
+      signer, signer_id, signer["contract_id"], signer["received_pdf_path"]
+  )
+  refresh_contract_status(signer["contract_id"])
+  return result

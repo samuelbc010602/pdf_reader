@@ -1,0 +1,23 @@
+.wordmark {
+  font-family: "Comfortaa", ui-rounded, system-ui, sans-serif;
+  font-weight: 700;
+  font-size: 22px;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  color: #246d42;
+  white-space: nowrap;
+  user-select: none;
+}
+
+.wordmark-sign {
+  color: #4f9a6c;
+}
+
+/* On dark backgrounds (login hero). */
+.wordmark--light {
+  color: #f1f7f3;
+}
+
+.wordmark--light .wordmark-sign {
+  color: #9ecdb2;
+}

@@ -7,7 +7,7 @@
   position: fixed;
   inset: 0;
   z-index: 1000;
-  background: rgba(15, 23, 42, 0.58);
+  background: rgba(11, 20, 14, 0.58);
   display: flex;
   justify-content: center;
   align-items: center;
@@ -19,8 +19,8 @@
   width: min(760px, 100%);
   max-height: 92vh;
   overflow-y: auto;
-  background: #ffffff;
-  color: #1e293b;
+  background: #f5f5f2;
+  color: #131c17;
   border-radius: 16px;
   padding: 26px 30px;
   box-sizing: border-box;
@@ -47,13 +47,13 @@
   font-size: 25px;
   font-weight: 700;
   letter-spacing: -0.6px;
-  color: #172033;
+  color: #0f1813;
 }
 
 .signature-header p {
   margin: 0;
   max-width: 440px;
-  color: #64748b;
+  color: #39463f;
   font-size: 13px;
   line-height: 1.5;
 }
@@ -61,7 +61,7 @@
 .section-heading p,
 .signers-heading p {
   margin: 5px 0 0;
-  color: #64748b;
+  color: #39463f;
   font-size: 13px;
   line-height: 1.5;
 }
@@ -74,8 +74,8 @@
   align-items: center;
   justify-content: center;
   border: none;
-  background: #f1f5f9;
-  color: #475569;
+  background: #f1f1eb;
+  color: #29342e;
   border-radius: 8px;
   width: 32px;
   height: 32px;
@@ -86,8 +86,8 @@
 }
 
 .signature-close:hover {
-  background: #e2e8f0;
-  color: #0f172a;
+  background: #ebebe4;
+  color: #0b140e;
 }
 
 /* ================================
@@ -112,12 +112,12 @@
 .signers-heading h3 {
   font-size: 15px;
   font-weight: 700;
-  color: #1e293b;
+  color: #131c17;
   margin: 0;
 }
 
 .signature-divider {
-  border-top: 1px solid #e9edf3;
+  border-top: 1px solid #dcdcd2;
   margin: 22px 0;
 }
 
@@ -134,7 +134,7 @@
 
 .signature-field > span,
 .signer-field > span {
-  color: #475569;
+  color: #29342e;
   font-size: 12px;
   font-weight: 600;
   margin-bottom: 6px;
@@ -147,10 +147,10 @@
   box-sizing: border-box;
   height: 37px;
   padding: 0 11px;
-  border: 1px solid #dce2ea;
+  border: 1px solid #c9c9bd;
   border-radius: 7px;
   background: #ffffff;
-  color: #1e293b;
+  color: #131c17;
   font-size: 13px;
   outline: none;
   transition: border-color 0.18s, box-shadow 0.18s;
@@ -158,18 +158,18 @@
 
 .signature-field input:focus,
 .signer-field input:focus {
-  border-color: #4778d0;
-  box-shadow: 0 0 0 3px rgba(71, 120, 208, 0.12);
+  border-color: #306546;
+  box-shadow: 0 0 0 3px rgba(48, 101, 70, 0.12);
 }
 
 .signature-field input::placeholder,
 .signer-field input::placeholder {
-  color: #a0aaba;
+  color: #697f72;
 }
 
 .signature-field small {
   margin-top: 6px;
-  color: #8490a1;
+  color: #48544d;
   font-size: 11px;
   line-height: 1.5;
 }
@@ -188,26 +188,28 @@
   display: flex;
   align-items: center;
   gap: 11px;
-  border: 1px solid #dce2ea;
+  border: 1px solid #c9c9bd;
   border-radius: 9px;
   padding: 12px 14px;
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(20, 30, 24, 0.05);
   cursor: pointer;
   transition: all 0.18s;
 }
 
 .sign-method-card:hover {
-  border-color: #91a9d4;
-  background: #f8faff;
+  border-color: #5c9e77;
+  background: #f4f4ef;
 }
 
 .sign-method-card.selected {
-  border-color: #4778d0;
-  background: #f3f7ff;
-  box-shadow: 0 0 0 1px #4778d0;
+  border-color: #306546;
+  background: #eef6f1;
+  box-shadow: 0 0 0 1px #306546;
 }
 
 .sign-method-card input {
-  accent-color: #4778d0;
+  accent-color: #306546;
   margin: 0;
   width: 15px;
   height: 15px;
@@ -222,12 +224,12 @@
 
 .method-card-content strong {
   font-size: 13px;
-  color: #26354b;
+  color: #18241d;
 }
 
 .method-card-content small {
   font-size: 11px;
-  color: #7b8798;
+  color: #444f48;
 }
 
 /* ================================
@@ -238,8 +240,10 @@
   display: flex;
   flex-direction: column;
   gap: 0;
-  border: 1px solid #e7ebf1;
+  border: 1px solid #c9c9bd;
   border-radius: 9px;
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(20, 30, 24, 0.05);
   overflow: hidden;
 }
 
@@ -255,11 +259,11 @@
 }
 
 .setting-row + .setting-row {
-  border-top: 1px solid #edf0f4;
+  border-top: 1px solid #e2e2d8;
 }
 
 .setting-row:hover {
-  background: #f8faff;
+  background: #f6f6f1;
 }
 
 .setting-row input {
@@ -267,7 +271,7 @@
   height: 15px;
   margin: 0;
   flex-shrink: 0;
-  accent-color: #4778d0;
+  accent-color: #306546;
   cursor: pointer;
 }
 
@@ -282,13 +286,24 @@
 .setting-content strong {
   font-size: 12px;
   font-weight: 600;
-  color: #334155;
+  color: #1f2a23;
 }
 
 .setting-content small {
-  color: #8490a1;
+  color: #48544d;
   font-size: 11px;
   line-height: 1.4;
+}
+
+/* Who receives the document when the LLM check is on (AI transparency). */
+.setting-content small.llm-disclosure {
+  color: #5d6a62;
+  font-style: italic;
+}
+
+.guest-access-content .terms-consent {
+  margin-top: 10px;
+  font-size: 12px;
 }
 
 .setting-disabled {
@@ -297,7 +312,7 @@
 }
 
 .setting-disabled:hover {
-  background: #ffffff;
+  background: #f5f5f2;
 }
 
 .setting-disabled input {
@@ -318,7 +333,7 @@
   font-weight: 700;
   letter-spacing: 0.6px;
   text-transform: uppercase;
-  color: #94a3b8;
+  color: #5b7466;
 }
 
 .settings-group-title {
@@ -330,7 +345,7 @@
   margin-left: 7px;
   padding: 1px 7px;
   border-radius: 999px;
-  background: #e8f5ee;
+  background: #eeeee7;
   color: #1f7a4d;
   font-size: 10px;
   font-weight: 600;
@@ -343,12 +358,12 @@
 }
 
 .approval-card--open {
-  border-color: #c9d8f2;
-  box-shadow: 0 1px 0 rgba(71, 120, 208, 0.04), 0 4px 14px rgba(71, 120, 208, 0.06);
+  border-color: #86b89a;
+  box-shadow: 0 1px 0 rgba(48, 101, 70, 0.04), 0 4px 14px rgba(48, 101, 70, 0.06);
 }
 
 .approval-card--open .approval-toggle {
-  background: #f5f8fe;
+  background: #f3f3ee;
 }
 
 /* iOS-style switch built on the checkbox */
@@ -359,7 +374,7 @@
   width: 36px;
   height: 20px;
   border-radius: 999px;
-  background: #cfd6e0;
+  background: #dbdbd4;
   transition: background 0.18s;
 }
 
@@ -371,13 +386,13 @@
   width: 16px;
   height: 16px;
   border-radius: 50%;
-  background: #ffffff;
-  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.25);
+  background: #f5f5f2;
+  box-shadow: 0 1px 3px rgba(11, 20, 14, 0.25);
   transition: transform 0.18s;
 }
 
 .setting-row input.setting-switch:checked {
-  background: #4778d0;
+  background: #306546;
 }
 
 .setting-row input.setting-switch:checked::after {
@@ -385,7 +400,7 @@
 }
 
 .setting-row input.setting-switch:focus-visible {
-  outline: 2px solid #4778d0;
+  outline: 2px solid #306546;
   outline-offset: 2px;
 }
 
@@ -393,7 +408,7 @@
 .approval-settings {
   position: relative;
   padding: 4px 0 8px 22px;
-  border-top: 1px solid #e3eaf6;
+  border-top: 1px solid #e2e2d8;
   animation: approval-reveal 0.18s ease-out;
 }
 
@@ -405,7 +420,7 @@
   left: 18px;
   width: 2px;
   border-radius: 2px;
-  background: #dbe5f5;
+  background: #cce4d6;
 }
 
 .approval-subgroup {
@@ -414,7 +429,7 @@
 
 .approval-subgroup + .approval-subgroup {
   margin-top: 4px;
-  border-top: 1px dashed #e7ebf1;
+  border-top: 1px dashed #d6d6cb;
 }
 
 .approval-subgroup-title {
@@ -473,8 +488,8 @@
 .signer-count {
   font-size: 11px;
   font-weight: 600;
-  color: #64748b;
-  background: #f1f5f9;
+  color: #39463f;
+  background: #f1f1eb;
   padding: 5px 10px;
   border-radius: 20px;
 }
@@ -486,20 +501,70 @@
 }
 
 .signer-card {
+  position: relative;
   display: grid;
-  grid-template-columns: 27px minmax(0, 1fr) auto;
+  grid-template-columns: 38px minmax(0, 1fr) auto;
   align-items: center;
   gap: 11px;
   padding: 10px 11px;
-  border: 1px solid #e3e8ef;
+  border: 1px solid #c9c9bd;
   border-radius: 9px;
-  background: #fbfcfe;
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(20, 30, 24, 0.05);
   transition: border-color 0.18s, background 0.18s;
 }
 
 .signer-card:hover {
-  border-color: #bdcce3;
-  background: #ffffff;
+  border-color: #7fb193;
+}
+
+/* Drag handle: grip + number */
+.signer-handle {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  cursor: grab;
+  touch-action: none;
+}
+
+.signer-handle:active {
+  cursor: grabbing;
+}
+
+.signer-handle__grip {
+  flex-shrink: 0;
+  font-size: 11px;
+  color: #b4b4ac;
+  transition: color 0.15s;
+}
+
+.signer-handle:hover .signer-handle__grip {
+  color: #53534d;
+}
+
+.signer-card--dragging {
+  opacity: 0.45;
+}
+
+/* Drop position indicator */
+.signer-card--drop-before::before,
+.signer-card--drop-after::after {
+  content: "";
+  position: absolute;
+  left: 4px;
+  right: 4px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--primary);
+  pointer-events: none;
+}
+
+.signer-card--drop-before::before {
+  top: -6px;
+}
+
+.signer-card--drop-after::after {
+  bottom: -6px;
 }
 
 .signer-number {
@@ -508,8 +573,8 @@
   display: flex;
   justify-content: center;
   align-items: center;
-  background: #edf3ff;
-  color: #4778d0;
+  background: #e6f2ea;
+  color: #306546;
   font-size: 11px;
   font-weight: 700;
   border-radius: 7px;
@@ -545,19 +610,19 @@
   justify-content: center;
   width: 27px;
   height: 27px;
-  border: 1px solid #e2e8f0;
+  border: 1px solid #dcdccf;
   border-radius: 6px;
-  background: #ffffff;
-  color: #64748b;
+  background: #f5f5f2;
+  color: #39463f;
   font-size: 15px;
   cursor: pointer;
   transition: all 0.15s;
 }
 
 .icon-button:hover:not(:disabled) {
-  background: #edf3ff;
-  color: #315fae;
-  border-color: #b9cbea;
+  background: #f1f1ec;
+  color: #274f38;
+  border-color: #99cbad;
 }
 
 .icon-button:disabled {
@@ -566,7 +631,7 @@
 }
 
 .icon-button.remove-signer:hover:not(:disabled) {
-  background: #fff1f2;
+  background: #f3f3ed;
   color: #dc3545;
   border-color: #fecdd3;
 }
@@ -583,14 +648,14 @@
 
 .add-signer-row > span {
   font-size: 11px;
-  color: #8490a1;
+  color: #48544d;
 }
 
 .add-signer-button {
   padding: 7px 12px;
-  background: #f3f7ff;
-  border: 1px solid #d3e0f5;
-  color: #3568bb;
+  background: #f3f3ee;
+  border: 1px solid #c2e0ce;
+  color: #2b553c;
   border-radius: 7px;
   font-size: 11px;
   font-weight: 600;
@@ -599,9 +664,9 @@
 }
 
 .add-signer-button:hover:not(:disabled) {
-  background: #e1ecff;
-  border-color: #a9c2e9;
-  color: #214f9c;
+  background: #ddeee4;
+  border-color: #86c19f;
+  color: #1f462f;
 }
 
 .add-signer-button:disabled {
@@ -616,8 +681,8 @@
   margin-top: 12px;
   padding: 9px 11px;
   border-radius: 7px;
-  background: #f3f7ff;
-  color: #536d99;
+  background: #f3f3ee;
+  color: #344a3d;
   font-size: 11px;
   line-height: 1.5;
 }
@@ -632,7 +697,7 @@
   gap: 9px;
   margin-top: 17px;
   padding: 11px 13px;
-  background: #fff1f2;
+  background: #f3f3ed;
   border: 1px solid #fecdd3;
   color: #b42332;
   border-radius: 8px;
@@ -664,7 +729,7 @@
   gap: 9px;
   margin-top: 24px;
   padding-top: 17px;
-  border-top: 1px solid #e9edf3;
+  border-top: 1px solid #edede7;
 }
 
 .signature-cancel-button,
@@ -683,26 +748,26 @@
 }
 
 .signature-cancel-button {
-  background: #ffffff;
-  border: 1px solid #dce2ea;
-  color: #475569;
+  background: #f5f5f2;
+  border: 1px solid #d6d6cc;
+  color: #29342e;
 }
 
 .signature-cancel-button:hover:not(:disabled) {
-  background: #f1f5f9;
-  border-color: #cbd5e1;
+  background: #f1f1eb;
+  border-color: #cacabe;
 }
 
 .signature-submit-button {
-  background: #356dc2;
-  border: 1px solid #356dc2;
+  background: #2b583e;
+  border: 1px solid #2b583e;
   color: #ffffff;
 }
 
 .signature-submit-button:hover:not(:disabled) {
-  background: #2859a3;
-  border-color: #2859a3;
-  box-shadow: 0 3px 9px rgba(53, 109, 194, 0.2);
+  background: #224a33;
+  border-color: #224a33;
+  box-shadow: 0 3px 9px rgba(43, 88, 62, 0.2);
 }
 
 .signature-submit-button:active:not(:disabled) {
@@ -716,7 +781,7 @@
 }
 
 .signature-modal button:focus-visible {
-  outline: 3px solid rgba(71, 120, 208, 0.3);
+  outline: 3px solid rgba(48, 101, 70, 0.3);
   outline-offset: 2px;
 }
 
@@ -783,8 +848,9 @@
   display: flex;
   gap: 15px;
   padding: 18px;
-  border: 1px solid #dce5f3;
-  background: #f8faff;
+  border: 1px solid #c9c9bd;
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(20, 30, 24, 0.05);
   border-radius: 10px;
 }
 
@@ -797,8 +863,8 @@
   align-items: center;
   justify-content: center;
   border-radius: 50%;
-  background: #e4edff;
-  color: #3268d9;
+  background: #ddf4e6;
+  color: #2a6542;
   font-weight: 700;
 }
 
@@ -816,13 +882,13 @@
 .account-access-content p,
 .guest-access-content p {
   margin: 6px 0 10px;
-  color: #64748b;
+  color: #39463f;
   font-size: 12px;
   line-height: 1.6;
 }
 
 .account-access-content > span {
-  color: #3268d9;
+  color: #2a6542;
   font-size: 12px;
   font-weight: 600;
 }
@@ -838,8 +904,8 @@
   gap: 15px;
   margin-top: 14px;
   padding: 17px;
-  background: #f8fafc;
-  border: 1px solid #e5eaf1;
+  background: #ffffff;
+  border: 1px solid #c9c9bd;
   border-radius: 10px;
 }
 
@@ -849,7 +915,7 @@
 
 .registration-promo p {
   margin: 6px 0 0;
-  color: #64748b;
+  color: #39463f;
   font-size: 12px;
   line-height: 1.5;
 }
@@ -858,7 +924,7 @@
   flex-shrink: 0;
   border: none;
   background: transparent;
-  color: #3268d9;
+  color: #2a6542;
   font-size: 12px;
   font-weight: 700;
   cursor: pointer;
@@ -878,8 +944,8 @@
 .llm-signing-prompt {
   margin: 2px 13px 10px 39px;
   padding: 14px;
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
+  background: #f6f6f1;
+  border: 1px solid #d6d6cb;
   border-radius: 8px;
 }
 
@@ -887,14 +953,14 @@
   display: block;
   font-size: 13px;
   font-weight: 600;
-  color: #1e293b;
+  color: #131c17;
   margin-bottom: 6px;
 }
 
 .llm-signing-prompt p {
   font-size: 12px;
   line-height: 1.5;
-  color: #64748b;
+  color: #39463f;
   margin: 0 0 12px;
 }
 
@@ -908,28 +974,28 @@
   font-family: inherit;
   font-size: 13px;
   line-height: 1.5;
-  color: #1e293b;
+  color: #131c17;
   background: white;
-  border: 1px solid #cbd5e1;
+  border: 1px solid #dadad2;
   border-radius: 6px;
   outline: none;
   transition: border-color 0.2s, box-shadow 0.2s;
 }
 
 .llm-signing-prompt textarea:focus {
-  border-color: #6366f1;
-  box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.1);
+  border-color: #37a665;
+  box-shadow: 0 0 0 3px rgba(55, 166, 101, 0.1);
 }
 
 .llm-signing-prompt textarea::placeholder {
-  color: #94a3b8;
+  color: #5b7466;
 }
 
 .llm-prompt-counter {
   display: block;
   text-align: right;
   font-size: 11px;
-  color: #94a3b8;
+  color: #5b7466;
   margin-top: 6px;
 }
 
@@ -949,10 +1015,10 @@
   flex-shrink: 0;
   height: 32px;
   padding: 0 8px;
-  border: 1px solid #dce2ea;
+  border: 1px solid #c9c9bd;
   border-radius: 7px;
-  background: #fff;
-  color: #1e293b;
+  background: #ffffff;
+  color: #131c17;
   font-size: 12px;
 }
 
@@ -963,7 +1029,7 @@
 /* Hints under a signer's email (duplicate / typo suggestion) */
 .signer-field-hint {
   margin-top: 4px;
-  color: #64748b;
+  color: #39463f;
   font-size: 11px;
   line-height: 1.4;
 }
@@ -976,7 +1042,7 @@
   padding: 0;
   border: none;
   background: none;
-  color: #2563eb;
+  color: #246d42;
   font: inherit;
   font-weight: 600;
   text-decoration: underline;
@@ -985,4 +1051,143 @@
 
 .signer-field input[aria-invalid="true"] {
   border-color: #fa5252;
+}
+
+
+/* Password for signers (under "Protect with a password") */
+.signer-password-field {
+  margin: 0 13px 10px 39px;
+}
+
+.signer-password-field label {
+  display: block;
+  margin-bottom: 6px;
+  color: #29342e;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.signer-password-input {
+  display: flex;
+  gap: 6px;
+}
+
+.signer-password-input input {
+  flex: 1;
+  min-width: 0;
+  height: 36px;
+  padding: 0 11px;
+  border: 1px solid #c9c9bd;
+  border-radius: 7px;
+  background: #ffffff;
+  font-size: 13px;
+  outline: none;
+}
+
+.signer-password-input input:focus {
+  border-color: #306546;
+  box-shadow: 0 0 0 3px rgba(48, 101, 70, 0.12);
+}
+
+.signer-password-input button {
+  padding: 0 12px;
+  border: 1px solid #c9c9bd;
+  border-radius: 7px;
+  background: #ffffff;
+  color: #29342e;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+@media (max-width: 600px) {
+  .signer-password-field {
+    margin-left: 13px;
+  }
+}
+
+/* ---------- Template signing setup ---------- */
+.signer-field--role {
+  grid-column: 1 / -1;
+}
+
+.signer-field--role input {
+  max-width: 260px;
+}
+
+.template-setup-notice {
+  margin: 0 0 14px;
+  padding: 10px 12px;
+  border: 1px solid #cfe3d6;
+  border-radius: 10px;
+  background: #eef5f0;
+  color: #1d4f32;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.template-setup-save {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 4px 0 12px;
+  padding-top: 12px;
+  border-top: 1px dashed #dcdcd3;
+}
+
+.template-setup-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.template-setup-form input {
+  flex: 1 1 220px;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid #d2d2c9;
+  border-radius: 8px;
+  font: inherit;
+  font-size: 13px;
+}
+
+.template-setup-button {
+  align-self: flex-start;
+  padding: 8px 12px;
+  border: 1px solid #246d42;
+  border-radius: 8px;
+  background: #fff;
+  color: #246d42;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.template-setup-button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.template-setup-link {
+  align-self: flex-start;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #246d42;
+  font: inherit;
+  font-size: 12px;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.template-setup-message {
+  margin: 0;
+  color: #1d4f32;
+  font-size: 12px;
+}
+
+.template-setup-message--error {
+  color: #a52b35;
 }

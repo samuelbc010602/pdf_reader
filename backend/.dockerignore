@@ -1,0 +1,17 @@
+# Never put secrets, local data or PDFs into the image.
+.env
+**/.env
+**/*.pdf
+**/*.prompt.txt
+**/token.json
+**/credentials.json
+**/__pycache__/
+**/secure_vault/
+**/signed_emails/
+**/received_emails/
+**/test_files/
+redis-stable/
+redis-stable.tar.gz
+instance/
+celerybeat-schedule*
+app.db

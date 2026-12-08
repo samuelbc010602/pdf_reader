@@ -1,0 +1,21 @@
+// Follow "Continue to MitID", press Sign or Decline at the mock, check final page.
+import { chromium } from "playwright";
+const [link, out, action = "Sign", prefix = "19"] = process.argv.slice(2);
+const browser = await chromium.launch();
+const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+await page.goto(link);
+const cont = page.getByRole("link", { name: /Continue to MitID|Fortsæt til MitID/ });
+await cont.waitFor({ timeout: 60000 });
+await cont.click();
+await page.waitForLoadState();
+console.log("at", page.url());
+await page.screenshot({ path: `${out}/${prefix}-mock-mitid.png` });
+await page.getByRole("button", { name: action }).click();
+await page.waitForTimeout(1000);
+console.log("after action at", page.url(), (await page.locator("body").innerText()).slice(0, 200));
+await page.goto(link);
+const want = action === "Sign" ? /Signed – thank you|Underskrevet/ : /declined|afvist/i;
+await page.getByRole("heading", { name: want }).waitFor({ timeout: 90000 });
+await page.screenshot({ path: `${out}/${prefix}-final.png` });
+console.log("final:", (await page.locator("main").innerText()).replace(/\n+/g, " | "));
+await browser.close();

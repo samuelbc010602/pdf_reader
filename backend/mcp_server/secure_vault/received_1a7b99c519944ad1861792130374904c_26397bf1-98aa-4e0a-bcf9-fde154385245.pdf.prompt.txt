@@ -1,5 +1,0 @@
-this should never pass
-
- Additional context: 
-
-[{'signer_id': 5, 'position': 1, 'status': 'submitting_eid'}, {'signSamePdf': True, 'waitForPdfApproval': True}]

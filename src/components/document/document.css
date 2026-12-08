@@ -23,7 +23,7 @@
   align-items: center;
   justify-content: center;
   padding: 16px;
-  background: rgba(15, 23, 42, 0.5);
+  background: rgba(11, 20, 14, 0.5);
 }
 
 .overwrite-dialog {
@@ -31,11 +31,11 @@
   box-sizing: border-box;
   padding: 26px 26px 22px;
   border-radius: 14px;
-  background: #fff;
-  color: #1e293b;
+  background: #f5f5f2;
+  color: #131c17;
   font-family: "Roboto", "Segoe UI", Arial, sans-serif;
   text-align: center;
-  box-shadow: 0 24px 60px rgba(15, 23, 42, 0.28);
+  box-shadow: 0 24px 60px rgba(11, 20, 14, 0.28);
 }
 
 .overwrite-icon {
@@ -47,19 +47,19 @@
   border-radius: 50%;
   background: #fff4e6;
   color: #e8590c;
-  box-shadow: 0 0 0 6px #fff9f2;
+  box-shadow: 0 0 0 6px #f3f3ed;
 }
 
 .overwrite-dialog h3 {
   margin: 0 0 8px;
-  color: #0f172a;
+  color: #0b140e;
   font-size: 18px;
   font-weight: 600;
 }
 
 .overwrite-dialog p {
   margin: 0;
-  color: #64748b;
+  color: #39463f;
   font-size: 14px;
   line-height: 1.55;
 }
@@ -84,18 +84,18 @@
 
 .overwrite-button:focus-visible {
   outline: none;
-  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.35);
+  box-shadow: 0 0 0 3px rgba(36, 109, 66, 0.35);
 }
 
 .overwrite-button--secondary {
-  border: 1px solid #dce2ea;
-  background: #fff;
-  color: #334155;
+  border: 1px solid #d6d6cc;
+  background: #f5f5f2;
+  color: #1f2a23;
 }
 
 .overwrite-button--secondary:hover {
-  border-color: #cbd5e1;
-  background: #f1f5f9;
+  border-color: #cacabe;
+  background: #f1f1eb;
 }
 
 .overwrite-button--danger {
@@ -130,8 +130,8 @@
   min-height: 400px;
   padding: 32px 20px;
   text-align: center;
-  background: #f8fafc;
-  color: #172033;
+  background: #f3f3ee;
+  color: #0f1813;
 }
 
 .pdf-empty-icon {
@@ -140,11 +140,11 @@
   width: 76px;
   height: 76px;
   margin-bottom: 24px;
-  border: 1px solid #dbe5f3;
+  border: 1px solid #eaeae2;
   border-radius: 20px;
-  background: #ffffff;
-  color: #2563eb;
-  box-shadow: 0 4px 16px rgb(15 23 42 / 5%);
+  background: #f5f5f2;
+  color: #246d42;
+  box-shadow: 0 4px 16px rgba(11, 20, 14, 0.05);
 }
 
 .pdf-empty-state h2 {
@@ -157,7 +157,7 @@
 .pdf-empty-state p {
   max-width: 420px;
   margin: 0;
-  color: #64748b;
+  color: #39463f;
   font-size: 14px;
   line-height: 1.7;
 }
@@ -177,7 +177,7 @@
   gap: 8px;
   min-height: 44px;
   padding: 0 18px;
-  border: 1px solid #dbe2ec;
+  border: 1px solid #d7d7cc;
   border-radius: 8px;
   font-size: 14px;
   font-weight: 550;
@@ -190,28 +190,28 @@
 }
 
 .pdf-empty-actions .pdf-empty-primary {
-  border-color: #2563eb;
-  background: #2563eb;
+  border-color: #246d42;
+  background: #246d42;
   color: white;
 }
 
 .pdf-empty-actions .pdf-empty-primary:hover {
-  background: #1d4ed8;
+  background: #235f3c;
 }
 
 .pdf-empty-actions .pdf-empty-secondary {
   background: white;
-  color: #334155;
+  color: #1f2a23;
 }
 
 .pdf-empty-actions .pdf-empty-secondary:hover {
-  background: #f1f5f9;
+  background: #f1f1eb;
 }
 
 .pdf-empty-hint {
   max-width: 420px;
   margin-top: 22px;
-  color: #94a3b8;
+  color: #5b7466;
   font-size: 12px;
   line-height: 1.6;
 }
@@ -226,8 +226,8 @@
 .document-loading__spinner {
   width: 28px;
   height: 28px;
-  border: 3px solid #e2e8f0;
-  border-top-color: #2563eb;
+  border: 3px solid #ebebe4;
+  border-top-color: #246d42;
   border-radius: 50%;
   animation: document-spin 0.7s linear infinite;
 }

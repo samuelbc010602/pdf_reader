@@ -23,7 +23,7 @@ BREVO_API_KEY = os.getenv("BREVO_API_KEY")
 REPLYFLOW_WEBHOOK_SECRET = os.getenv("REPLYFLOW_WEBHOOK_SECRET")
 
 SENDER_EMAIL = "samuelcadell1@gmail.com"
-SENDER_NAME = "PDF Editor"
+SENDER_NAME = "eidasign"
 
 REPLYFLOW_EMAIL = "af3blhuuf0@replyflow.com"
 
@@ -163,7 +163,7 @@ def send_pdf_email(recipient_email, pdf_path):
             "Svar derefter på denne e-mail med den "
             "underskrevne PDF vedhæftet.\n\n"
             "Venlig hilsen\n"
-            "PDF Editor"
+            "eidasign"
         ),
 
         "attachment": [
@@ -206,7 +206,7 @@ if __name__ == "__main__":
 
     else:
 
-        print("Starting PDF Editor test backend...")
+        print("Starting eidasign test backend...")
         print("Webhook: /api/email-replies")
 
         app.run(

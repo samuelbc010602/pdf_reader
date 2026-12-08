@@ -22,6 +22,10 @@ load_dotenv()
 # Configuration
 # ---------------------------------------------------------
 
+# Langfuse tracing sends the prompt and the model's answer (which can quote
+# the contract) to Langfuse, an extra sub-processor. Off unless
+# LANGFUSE_TRACING_ENABLED=true is set explicitly.
+os.environ.setdefault("LANGFUSE_TRACING_ENABLED", "false")
 langfuse = get_client()
 
 GEMINI_TIMEOUT_SECONDS = 30
@@ -33,13 +37,33 @@ GEMINI_MODELS = [
     "gemini-3.5-flash-lite",
 ]
 
-client = genai.Client(
-    api_key=os.getenv("GEMINI_API_KEY"),
-    http_options=types.HttpOptions(
-        api_version="v1beta",
-        timeout=GEMINI_TIMEOUT_SECONDS * 1000,
+def _make_gemini_client():
+    """
+    GEMINI_USE_VERTEX=true: Gemini on Google Cloud Vertex AI in an EU region
+    (customer data is not used for training, covered by the Google Cloud DPA).
+    Needs GOOGLE_CLOUD_PROJECT, optionally GOOGLE_CLOUD_LOCATION (default
+    europe-west1), and a service account (GOOGLE_APPLICATION_CREDENTIALS).
+
+    Otherwise: the Gemini API with GEMINI_API_KEY. Use a paid (billing
+    enabled) key in production; the free tier may use inputs for training.
+    """
+    if os.getenv("GEMINI_USE_VERTEX", "false").lower() == "true":
+        return genai.Client(
+            vertexai=True,
+            project=os.environ["GOOGLE_CLOUD_PROJECT"],
+            location=os.getenv("GOOGLE_CLOUD_LOCATION", "europe-west1"),
+            http_options=types.HttpOptions(timeout=GEMINI_TIMEOUT_SECONDS * 1000),
+        )
+    return genai.Client(
+        api_key=os.getenv("GEMINI_API_KEY"),
+        http_options=types.HttpOptions(
+            api_version="v1beta",
+            timeout=GEMINI_TIMEOUT_SECONDS * 1000,
+        )
     )
-)
+
+
+client = _make_gemini_client()
 
 
 # ---------------------------------------------------------
@@ -220,11 +244,36 @@ async def generate_with_fallback(contents, config, file_id, prompt):
 # MCP PDF analysis
 # ---------------------------------------------------------
 
+# Environment for the MCP server subprocess: the MCP client only inherits a
+# minimal set of variables, but the server reads the encrypted PDF from
+# PostgreSQL, so it needs these too.
+MCP_SERVER_ENV_VARS = (
+    "DB_PASSWORD", "DB_HOST", "DB_PORT", "DB_USER", "DB_NAME", "DB_OPTIONS",
+    "DOCUMENT_ENCRYPTION_KEY",
+)
+
+
+def mcp_server_env() -> dict:
+    from mcp.client.stdio import get_default_environment
+
+    env = get_default_environment()
+    for key in MCP_SERVER_ENV_VARS:
+        if os.getenv(key):
+            env[key] = os.environ[key]
+    return env
+
+
 async def ask_mcp_pdf_with_tracing(
     server_script_path: str,
-    file_id: str
+    file_id: str,
+    prompt: str,
 ) -> dict:
-
+    """
+    file_id: document reference ("doc:<id>") of the PDF to check; the MCP
+    server loads it from the database. prompt: the signing instructions.
+    """
+    #TODO: improve the sys_prompt to clarify the part of the queue we currently evaluate, the llm should reject at the first, if the prompt fx asks all signers to sign, since after the first signer there will only be one signer on the paper
+    #TODO: look into improving the rag such that it finds what is relevant with regards to the prompt, but also what is relevant to check with regards to verifying if the specific signer we look at in the queue has delievered on their part of the requirements specified in the llm prompt
     sys_prompt = """
     Evaluate the following prompt and check against the signed paper,
     and check if the signature matches the requirements in the prompt.
@@ -238,7 +287,8 @@ async def ask_mcp_pdf_with_tracing(
 
     server_params = StdioServerParameters(
         command=sys.executable,
-        args=[server_script_path]
+        args=[server_script_path],
+        env=mcp_server_env(),
     )
 
     async with stdio_client(server_params) as (read, write):
@@ -247,10 +297,10 @@ async def ask_mcp_pdf_with_tracing(
 
             await session.initialize()
 
-            # 1. Retrieve PDF and prompt from MCP.
+            # 1. Retrieve the PDF from MCP (read from the database, in memory).
             tool_result = await session.call_tool(
                 "get_secure_document",
-                arguments={"file_id": file_id}
+                arguments={"document_ref": file_id}
             )
 
             data = json.loads(tool_result.content[0].text)
@@ -259,7 +309,6 @@ async def ask_mcp_pdf_with_tracing(
                 raise ValueError(data["error"])
 
             pdf_bytes = bytes.fromhex(data["file_data"])
-            prompt = data["prompt"]
 
             # 2. RAG: keep only the pages relevant to the instructions
             #    (rules documented in mcp_server/rag.py).

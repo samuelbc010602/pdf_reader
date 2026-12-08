@@ -21,6 +21,9 @@ export default defineConfig({
   },
 
   server: {
+    // Lets the dev server be shared through an ngrok tunnel (private demo
+    // links). Access control happens in ngrok (see ngrok-policy.yml).
+    allowedHosts: [".ngrok-free.app", ".ngrok-free.dev", ".ngrok.app"],
     proxy: {
       "/api": {
         target: "http://127.0.0.1:5000",

@@ -2,13 +2,15 @@
 // labels, ...) that open in the editor. The templates are downloaded from
 // the pdfme playground by scripts/fetch-pdfme-templates.mjs into
 // public/templates/ (MIT licence, see public/templates/LICENSE.md).
-import { useEffect, useMemo, useState } from "react";
+import { useContext, useEffect, useMemo, useState } from "react";
 import { generate } from "@pdfme/generator";
 import { LayoutTemplate, X, Loader2, AlertCircle, FileText } from "lucide-react";
 
 import { plugins, preparePluginsFor } from "@/components/document/pdf_editors/pdfmePlugins";
 import { openWithPdfJs, renderPageToCanvas, canvasToBlob } from "../tools/toolUtils";
 import { t as translateNow, useI18n } from "@/i18n";
+import { AuthContext } from "@/contexts";
+import MyTemplates from "./MyTemplates";
 import "../tools/ToolDialog.css";
 import "./TemplateGallery.css";
 
@@ -93,6 +95,9 @@ function TemplatePreview({ entry }) {
 
 export default function TemplateGallery({ onClose }) {
   const { t } = useI18n();
+  const { user } = useContext(AuthContext) ?? {};
+  // Logged-in users mostly reuse their own templates: start there.
+  const [tab, setTab] = useState(user ? "mine" : "gallery");
   const [entries, setEntries] = useState(null);
   const [error, setError] = useState("");
   const [category, setCategory] = useState("all");
@@ -155,7 +160,7 @@ export default function TemplateGallery({ onClose }) {
           <div>
             <h2 id="template-dialog-title">{t("Templates")}</h2>
             <p>
-              {t("Start from a ready-made design. The template opens in the editor, where you can change every field.")}
+              {t("Reuse your own standard documents, or start from a ready-made design. A template always opens as a new copy.")}
             </p>
           </div>
           <button className="tool-icon-btn" onClick={onClose} aria-label={t("Close")}>
@@ -164,6 +169,24 @@ export default function TemplateGallery({ onClose }) {
         </header>
 
         <div className="tool-dialog__body">
+          <div className="template-tabs" role="tablist" aria-label={t("Templates")}>
+            {[["mine", t("My templates")], ["gallery", t("Ready-made designs")]].map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                role="tab"
+                aria-selected={tab === value}
+                className={`template-tab ${tab === value ? "selected" : ""}`}
+                onClick={() => setTab(value)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          {tab === "mine" ? (
+            <MyTemplates onClose={onClose} />
+          ) : (<>
           {categories.length > 1 && (
             <div className="template-filters" role="tablist" aria-label={t("Categories")}>
               {["all", ...categories].map((value) => (
@@ -224,6 +247,7 @@ export default function TemplateGallery({ onClose }) {
           <p className="template-credit">
             {t("Templates from the open-source pdfme project (MIT licence).")}
           </p>
+          </>)}
         </div>
       </div>
     </div>

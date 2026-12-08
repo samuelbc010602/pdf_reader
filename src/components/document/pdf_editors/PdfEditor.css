@@ -6,8 +6,8 @@
     height: 100%;
     min-height: 650px;
     overflow: hidden;
-    background: #f3f4f6;
-    color: #1f2937;
+    background: #f0f0eb;
+    color: #303026;
     font-family: Arial, sans-serif;
   }
   
@@ -18,8 +18,8 @@
     flex-wrap: wrap;
     gap: 8px;
     padding: 6px 12px;
-    background: #ffffff;
-    border-bottom: 1px solid #e5e7eb;
+    background: #f5f5f2;
+    border-bottom: 1px solid #ebebe3;
     z-index: 1;
   }
   
@@ -38,18 +38,18 @@
     border-radius: 4px;
     font-size: 15px;
     font-weight: 600;
-    color: #111827;
+    color: #202018;
     background: transparent;
   }
   
   .pdf-editor__file input:focus {
-    outline: 1px solid #9ca3af;
-    border-color: #9ca3af;
+    outline: 1px solid #a9a9a2;
+    border-color: #a9a9a2;
   }
   
   .pdf-editor__status {
     padding-left: 7px;
-    color: #6b7280;
+    color: #7a7a71;
     font-size: 12px;
   }
   
@@ -63,16 +63,16 @@
   
   .pdf-editor__actions button {
     padding: 8px 11px;
-    border: 1px solid #d1d5db;
+    border: 1px solid #c7c7c1;
     border-radius: 6px;
-    background: #ffffff;
-    color: #374151;
+    background: #f5f5f2;
+    color: #202824;
     font-size: 13px;
     cursor: pointer;
   }
   
   .pdf-editor__actions button:hover:not(:disabled) {
-    background: #f3f4f6;
+    background: #f0f0eb;
   }
   
   .pdf-editor__actions button:disabled {
@@ -81,27 +81,27 @@
   }
   
   .pdf-editor__actions .pdf-editor__export {
-    background: #2563eb;
-    border-color: #2563eb;
+    background: #246d42;
+    border-color: #246d42;
     color: #ffffff;
   }
   
   .pdf-editor__actions .pdf-editor__export:hover:not(:disabled) {
-    background: #1d4ed8;
+    background: #235f3c;
   }
   
   .pdf-editor__zoom {
     min-width: 42px;
     text-align: center;
     font-size: 12px;
-    color: #4b5563;
+    color: #5c5c52;
   }
   
   .pdf-editor__message {
     padding: 7px 16px;
-    background: #ffffff;
-    border-bottom: 1px solid #e5e7eb;
-    color: #4b5563;
+    background: #f5f5f2;
+    border-bottom: 1px solid #ebebe3;
+    color: #5c5c52;
     font-size: 12px;
   }
   
@@ -119,48 +119,127 @@
     overflow: auto;
   }
 
-  /* Room under the field buttons for "More fields" (scrolls when long). */
-  .pdf-editor .pdfme-designer-left-sidebar {
-    box-sizing: border-box;
-    padding-bottom: 72px;
+  /* pdfme hard-codes a dark grey behind the pages; use the same
+     background as the PDF viewer instead (src/config/theme.js). */
+  .pdf-editor .pdfme-designer-root {
+    background: var(--pdf-canvas-bg) !important;
   }
 
-  /* "More / Fewer fields": pinned to the bottom of pdfme's left sidebar
-     (leftSidebarWidth = 65px in pdfEditor.jsx). */
-  .pdf-editor__more-fields {
+  /* Room under the field buttons for the footer (scrolls when long). */
+  .pdf-editor .pdfme-designer-left-sidebar {
+    box-sizing: border-box;
+    padding-bottom: 116px;
+  }
+
+  /* Expanded sidebar: each field button shows its name next to the icon
+     (the names come from the <style> tag rendered by pdfEditor.jsx). */
+  .pdf-editor--expanded [class*="pdfme-designer-plugin-"] {
+    width: calc(100% - 14px) !important;
+    justify-content: flex-start !important;
+    gap: 10px;
+    padding: 0.25rem 10px !important;
+  }
+
+  .pdf-editor--expanded [class*="pdfme-designer-plugin-"] > * {
+    flex: 0 0 auto;
+  }
+
+  .pdf-editor--expanded [class*="pdfme-designer-plugin-"]::after {
+    overflow: hidden;
+    color: #2b2b27;
+    font-size: 13px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* "Show field names" + "More / Fewer fields", pinned to the bottom of
+     pdfme's left sidebar; follows its width (--pdf-sidebar-width). */
+  .pdf-editor__sidebar-footer {
     position: absolute;
     left: 7px;
     bottom: 12px;
     z-index: 2;
-    width: 51px;
+    width: calc(var(--pdf-sidebar-width, 65px) - 14px);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .pdf-editor__sidebar-toggle {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    height: 28px;
+    border: 1px solid #cfcfc6;
+    border-radius: 8px;
+    background: #f5f5f2;
+    color: #4a4a44;
+    font: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.15s, border-color 0.15s, color 0.15s;
+  }
+
+  .pdf-editor__sidebar-toggle:hover {
+    border-color: var(--primary);
+    color: var(--primary);
+    background: #f0f0eb;
+  }
+
+  .pdf-editor__sidebar-toggle:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
+  }
+
+  .pdf-editor__sidebar-toggle-icon {
+    font-size: 16px;
+    line-height: 1;
+  }
+
+  /* Expanded: "More fields" reads as one row */
+  .pdf-editor--expanded .pdf-editor__more-fields {
+    flex-direction: row;
+    justify-content: center;
+    gap: 6px;
+  }
+
+  .pdf-editor--expanded .pdf-editor__more-fields-label {
+    font-size: 12px;
+  }
+
+  /* "More / Fewer fields" (inside .pdf-editor__sidebar-footer)
+     sized and placed by the footer. */
+  .pdf-editor__more-fields {
     padding: 6px 0 5px;
     display: flex;
     flex-direction: column;
     align-items: center;
     gap: 2px;
-    border: 1px dashed #a7b4c6;
+    border: 1px dashed #749481;
     border-radius: 8px;
-    background: #ffffff;
-    color: #475569;
+    background: #f5f5f2;
+    color: #29342e;
     font: inherit;
     cursor: pointer;
     transition: background 0.15s, border-color 0.15s, color 0.15s;
   }
 
   .pdf-editor__more-fields:hover:not(:disabled) {
-    border-color: #10b981;
-    color: #047857;
-    background: #ecfdf5;
+    border-color: var(--primary);
+    color: var(--primary);
+    background: #f0f0eb;
   }
 
   .pdf-editor__more-fields:focus-visible {
-    outline: 2px solid #10b981;
+    outline: 2px solid var(--primary);
     outline-offset: 2px;
   }
 
   .pdf-editor__more-fields.is-open {
     border-style: solid;
-    border-color: #d1d5db;
+    border-color: #d8d8d4;
   }
 
   .pdf-editor__more-fields:disabled {
@@ -197,7 +276,7 @@
   .pdf-message-popup {
     width: min(420px, calc(100% - 40px));
     padding: 28px;
-    background: #fff;
+    background: #f5f5f2;
     border-radius: 14px;
     box-shadow: 0 12px 40px rgba(0, 0, 0, 0.2);
     text-align: center;
@@ -205,7 +284,7 @@
   
   .pdf-message-popup__icon {
     font-size: 32px;
-    color: #3b82f6;
+    color: #297a4b;
     margin-bottom: 14px;
   }
   
@@ -222,7 +301,7 @@
     padding: 10px 24px;
     border: none;
     border-radius: 8px;
-    background: #2563eb;
+    background: #246d42;
     color: white;
     font-size: 14px;
     font-weight: 600;
@@ -231,7 +310,7 @@
   }
   
   .pdf-message-popup__button:hover {
-    background: #1d4ed8;
+    background: #235f3c;
   }
   
   @keyframes pdf-popup-appear {

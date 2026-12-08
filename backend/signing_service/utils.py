@@ -1,4 +1,5 @@
 from datetime import datetime,timezone
+import io
 import re
 from difflib import SequenceMatcher
 from pathlib import Path
@@ -36,16 +37,25 @@ RETRY_REASONS = (
 )
 
 
-def _open_pdf(path):
-  """Opens a PDF, decrypting with an empty password if needed.
+def _pdf_bytes(source):
+  """PDF bytes from bytes, a document reference ("doc:<id>") or a path."""
+  if isinstance(source, (bytes, bytearray)):
+    return bytes(source)
+  from document_store import is_document_ref, load_pdf
+  if is_document_ref(source):
+    return load_pdf(source)
+  return Path(source).read_bytes()
+
+
+def _open_pdf(data):
+  """Opens PDF bytes, decrypting with an empty password if needed.
 
   Returns (reader, reason_code). reader is None when the file can't be used.
   """
   try:
-    with open(path, "rb") as f:
-      if not f.read(1024).lstrip().startswith(b"%PDF-"):
-        return None, "unreadable"
-    reader = PdfReader(path)
+    if not data[:1024].lstrip().startswith(b"%PDF-"):
+      return None, "unreadable"
+    reader = PdfReader(io.BytesIO(data))
     if reader.is_encrypted:
       try:
         if not reader.decrypt(""):
@@ -113,14 +123,24 @@ def validate_received_pdf(original_pdf, received_pdf):
     * changed in some way: added text, filled form fields, new
       annotations (e.g. drawn signatures) or new images
 
+  original_pdf / received_pdf: PDF bytes, a document reference or a path.
+
   Returns (ok, reason_code). reason_code is None when ok, otherwise a key
   of RETRY_REASONS.
   """
-  received, reason = _open_pdf(received_pdf)
+  try:
+    received_bytes = _pdf_bytes(received_pdf)
+  except Exception:
+    return False, "unreadable"
+  received, reason = _open_pdf(received_bytes)
   if received is None:
     return False, reason
 
-  original, _ = _open_pdf(original_pdf)
+  try:
+    original_bytes = _pdf_bytes(original_pdf)
+  except Exception:
+    original_bytes = b""
+  original, _ = _open_pdf(original_bytes)
   if original is None:
     # Can't compare against the original; fall back to the basic checks.
     if not received.pages:
@@ -151,7 +171,7 @@ def validate_received_pdf(original_pdf, received_pdf):
       return False, "different_document"
 
   # Has anything been added?
-  if Path(original_pdf).read_bytes() == Path(received_pdf).read_bytes():
+  if original_bytes == received_bytes:
     return False, "unchanged"
 
   text_changed = original_pages != received_pages

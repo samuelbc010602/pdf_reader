@@ -1,7 +1,7 @@
 import { Fragment, useState, useContext, useRef, useEffect, lazy, Suspense } from "react";
 import "./toolbar.css";
 import OpenFile from "./fileDropDown/openFile";
-import pdfLogo from "../../assets/pdf_logo.png";
+import Wordmark from "../Wordmark";
 import { DocFileContext, DocActionsContext, AuthContext, NavigationContext } from "@/contexts";
 import {
   FolderOpen,
@@ -341,7 +341,14 @@ export default function Toolbar() {
   return (
     <>
       <div className={`toolbar_box ${compact ? "toolbar_box--compact" : ""}`} ref={setBoxRef}>
-        <img src={pdfLogo} className="logo" />
+        <button
+          type="button"
+          className="logo"
+          onClick={() => window.dispatchEvent(new Event("document:request-landing"))}
+          title={t("Back to the front page")}
+        >
+          <Wordmark />
+        </button>
   
         <div className="toolbar_item">
           <button

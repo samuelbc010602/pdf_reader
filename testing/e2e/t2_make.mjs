@@ -1,0 +1,40 @@
+import { launch, shot, openEditor, dumpLog, OUT } from "./editor_lib.mjs";
+const { browser, page, log } = await launch();
+await openEditor(page);
+await page.locator(".pdf-empty-primary").click();
+const btn = (t) => page.locator(`.pdfme-designer-plugin-${t}`);
+await btn("text").waitFor({ timeout: 30000 });
+await page.waitForTimeout(800);
+async function drag(type, x, y) {
+  const b = await btn(type).boundingBox();
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(x - 20, y - 20, { steps: 5 });
+  await page.mouse.move(x, y, { steps: 10 });
+  await page.mouse.up();
+  await page.waitForTimeout(500);
+}
+await drag("text", 400, 150);
+const ph = page.getByText("Type Something...").first();
+const bb = await ph.boundingBox(); console.log("text box", bb);
+await page.mouse.dblclick(bb.x + 20, bb.y + bb.height / 2);
+await page.waitForTimeout(300);
+console.log("editable:", await page.evaluate(() => [...document.querySelectorAll("[contenteditable=true],[contenteditable=plaintext-only]")].map(e=>e.outerHTML.slice(0,150))));
+await page.keyboard.press("Meta+A");
+await page.keyboard.type("Hello eidasign contract");
+await page.mouse.click(950, 700);
+await page.waitForTimeout(300);
+await drag("rectangle", 400, 350);
+await drag("line", 420, 480);
+await drag("signature", 400, 580);
+await page.waitForTimeout(300);
+console.log("canvases", await page.locator(".pdf-editor__designer canvas").count());
+// draw on signature canvas
+const canv = page.locator(".pdf-editor__designer canvas");
+for (let i = 0; i < await canv.count(); i++) console.log("canvas", i, await canv.nth(i).boundingBox());
+await shot(page, "02_sig_selected");
+await drag("image", 650, 300);
+console.log("file inputs", await page.evaluate(() => [...document.querySelectorAll(".pdf-editor input[type=file]")].map(e => e.outerHTML.slice(0, 200))));
+await shot(page, "02_fields_added");
+dumpLog("02_make", log);
+await browser.close();

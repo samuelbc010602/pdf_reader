@@ -1,0 +1,53 @@
+import { launch, shot, dumpLog, SITE } from "./editor_lib.mjs";
+const { browser, page, log, context } = await launch();
+const t0 = Date.now();
+await page.goto(SITE, { waitUntil: "load" });
+console.log("load ms", Date.now() - t0);
+await shot(page, "01_landing");
+const h1 = async () => (await page.locator("h1").innerText());
+console.log("h1 t0:", await h1());
+await page.waitForTimeout(5200); console.log("h1 5.2s:", await h1());
+await page.waitForTimeout(2000); console.log("h1 7.2s:", await h1());
+await shot(page, "01_landing_typing");
+for (const id of ["features", "signing", "security", "faq"]) {
+  await page.locator(`.landing-nav-links a[href="#${id}"]`).click();
+  await page.waitForTimeout(600);
+  const top = await page.evaluate((id) => document.getElementById(id).getBoundingClientRect().top, id);
+  console.log("nav", id, "top", Math.round(top), "hash", await page.evaluate(() => location.hash));
+}
+await shot(page, "01_landing_faq");
+await page.locator("details summary").first().click();
+console.log("faq open", await page.locator("details").first().getAttribute("open"));
+await page.goto(SITE);
+const t1 = Date.now();
+await page.getByRole("button", { name: "Open editor" }).click();
+await page.locator(".toolbar_box").waitFor();
+console.log("open editor ms", Date.now() - t1);
+await shot(page, "01_editor_start");
+// logo back
+await page.locator(".toolbar_box .logo").click();
+await page.waitForTimeout(500);
+console.log("back on landing:", await page.locator(".landing-hero").count());
+await page.getByRole("button", { name: "Open eidasign" }).click();
+await page.locator(".toolbar_box").waitFor();
+console.log("Open eidasign ok");
+await page.goto(SITE);
+await page.getByRole("button", { name: "Get started" }).click();
+await page.locator(".toolbar_box").waitFor();
+console.log("Get started ok");
+// mobile
+const m = await browser.newContext({ viewport: { width: 375, height: 740 }, isMobile: true, hasTouch: true });
+const mp = await m.newPage();
+await mp.goto(SITE);
+await mp.waitForTimeout(800);
+await mp.screenshot({ path: "../runs/editor/01_landing_mobile.png" });
+await mp.screenshot({ path: "../runs/editor/01_landing_mobile_full.png", fullPage: true });
+console.log("mobile scrollWidth", await mp.evaluate(() => [document.documentElement.scrollWidth, window.innerWidth]));
+await mp.getByRole("button", { name: "Open eidasign" }).click();
+await mp.locator(".toolbar_box").waitFor();
+await mp.waitForTimeout(800);
+await mp.screenshot({ path: "../runs/editor/01_editor_mobile.png" });
+console.log("mobile editor scrollWidth", await mp.evaluate(() => [document.documentElement.scrollWidth, window.innerWidth]));
+dumpLog("01_landing", log);
+console.log(JSON.stringify(log, null, 1));
+await browser.close();

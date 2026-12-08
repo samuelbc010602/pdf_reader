@@ -1,0 +1,12 @@
+import { launch, OUT, SITE, openEditor } from "./editor_lib.mjs";
+const { browser, page } = await launch();
+await openEditor(page);
+await page.waitForLoadState("networkidle");
+const ev = []; const t0 = Date.now();
+page.on("request", r => ev.push(`+${Date.now() - t0}ms REQ ${r.url().replace(SITE, "").slice(0, 90)}`));
+page.on("requestfinished", r => ev.push(`+${Date.now() - t0}ms END ${r.url().replace(SITE, "").slice(0, 90)}`));
+await page.locator(".pdf-empty-primary").click();
+await page.locator(".pdfme-designer-plugin-text").waitFor({ timeout: 60000 });
+ev.push(`+${Date.now() - t0}ms READY`);
+console.log(ev.join("\n"));
+await browser.close();

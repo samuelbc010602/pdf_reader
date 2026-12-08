@@ -351,7 +351,7 @@ def send_pdf_email(recipient_email, pdf_path, run_id):
             "Svar derefter på denne e-mail med den "
             "underskrevne PDF vedhæftet.\n\n"
             "Venlig hilsen\n"
-            "PDF Editor"
+            "eidasign"
         ),
 
         "attachment": [
@@ -526,7 +526,7 @@ def wait_for_signed_pdf(run_id):
 def run_pipeline_test():
 
     print("\n====================================")
-    print(" PDF EDITOR - FULL PIPELINE TEST")
+    print(" EIDASIGN - FULL PIPELINE TEST")
     print("====================================")
 
     if not BREVO_API_KEY:
@@ -596,7 +596,7 @@ if __name__ == "__main__":
 
     else:
 
-        print("PDF Editor pipeline test")
+        print("eidasign pipeline test")
         print()
         print("Run the complete test with:")
         print("python3 app_cloudflare.py test")

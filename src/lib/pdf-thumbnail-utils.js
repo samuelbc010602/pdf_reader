@@ -1,5 +1,5 @@
-const PDFIUM_VERSION = "2.15.0"
-const PDFIUM_WASM_URL = `https://cdn.jsdelivr.net/npm/@embedpdf/pdfium@${PDFIUM_VERSION}/dist/pdfium.wasm`
+// Self-hosted engine (same origin), never a CDN: no third party sees visitors.
+import { pdfiumWasmUrl as PDFIUM_WASM_URL } from "@/components/document/pdf_editors/loaders"
 
 let sharedEnginePromise = null
 const pdfDocumentCache = new Map()

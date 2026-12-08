@@ -1,0 +1,28 @@
+import { launch, shot, openEditor, dumpLog, OUT } from "./editor_lib.mjs";
+const { browser, page, log } = await launch();
+await openEditor(page);
+await page.getByRole("button", { name: "Templates" }).click();
+await page.waitForTimeout(4000);
+await shot(page, "02_templates");
+const cards = page.locator(".template-gallery button, [class*=template] button");
+console.log("template text:", (await page.locator("[role=dialog], .tool-dialog").first().innerText()).slice(0, 600));
+const tplBtns = page.locator("button:has(img), button[class*=card]");
+console.log("cards", await tplBtns.count());
+await tplBtns.first().click();
+await page.locator(".pdfme-designer-plugin-text").waitFor({ timeout: 30000 });
+await page.waitForTimeout(2000);
+await shot(page, "02_template_opened");
+// try to send this document as guest
+await page.getByRole("button", { name: "Signature", exact: true }).click();
+await page.locator(".signature-modal").waitFor();
+await page.locator(".guest-access-card input[type=email]").fill("editor-sender1@mock.test");
+await page.locator("#guest-terms").check();
+await page.locator(".signer-card .signer-name-input").first().fill("Tpl Signer");
+await page.locator(".signer-card input[type=email]").first().fill("editor-signer-tpl@mock.test");
+await page.getByRole("button", { name: /Review & send/ }).click();
+await page.waitForTimeout(800);
+await shot(page, "02_template_send_result");
+console.log("error:", await page.locator(".signature-error").innerText().catch(() => "none"));
+dumpLog("02_template_send", log);
+console.log(log.pageerrors, log.console);
+await browser.close();

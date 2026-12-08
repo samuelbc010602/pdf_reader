@@ -1,5 +1,0 @@
-always stop
-
- Additional context: 
-
-[{'signer_id': 4, 'position': 1, 'status': 'submitting_eid'}, {'signSamePdf': True, 'waitForPdfApproval': True}]

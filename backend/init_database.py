@@ -5,25 +5,32 @@ import psycopg2
 from psycopg2.extras import RealDictCursor
 from werkzeug.security import generate_password_hash
 
+from document_store import DOCUMENTS_TABLE_SQL
+
 
 def get_connection():
+    # Defaults match local development; the server sets DB_HOST etc.
     return psycopg2.connect(
-        dbname="pdf_reader",
-        user="samuel_cadell",
+        dbname=os.getenv("DB_NAME", "pdf_reader"),
+        user=os.getenv("DB_USER", "samuel_cadell"),
         password=os.environ["DB_PASSWORD"],
-        host="localhost",
-        port=5433
+        host=os.getenv("DB_HOST", "localhost"),
+        port=int(os.getenv("DB_PORT", "5433")),
+        # e.g. "-c search_path=e2e_test": the test stack's own schema.
+        options=os.getenv("DB_OPTIONS") or None,
     )
 
 def init_db():
-  delete_first = True
+  # Creates missing tables. Only with INIT_DB_RESET=true does it first DROP
+  # every table (all users, contracts and PDFs). Never set that in production.
+  delete_first = os.getenv("INIT_DB_RESET", "false").lower() == "true"
 
   with closing(get_connection()) as conn:
     with conn:
       with conn.cursor() as cursor:
         print("started here")
 
-        if delete_first:
+        if delete_first and os.getenv("INIT_DB_TERMINATE_OTHERS", "true").lower() == "true":
           print("Terminating active connections to clear locks...")
           # This instantly kicks off any background workers, web servers, or
           # open GUI clients holding locks on your database.
@@ -39,7 +46,10 @@ def init_db():
 
           # Drop all tables in correct order (respecting dependencies) or using CASCADE
           cursor.execute("""
+                        DROP TABLE IF EXISTS documents CASCADE;
                         DROP TABLE IF EXISTS contract_access_tokens CASCADE;
+                        DROP TABLE IF EXISTS password_reset_tokens CASCADE;
+                        DROP TABLE IF EXISTS user_templates CASCADE;
                         DROP TABLE IF EXISTS contract_signers CASCADE;
                         DROP TABLE IF EXISTS contracts CASCADE;
                         DROP TABLE IF EXISTS contract_folders CASCADE;
@@ -53,8 +63,19 @@ def init_db():
                         password_hash TEXT NOT NULL,
                         name TEXT,
                         mail TEXT,
-                        language TEXT NOT NULL DEFAULT 'en'
+                        language TEXT NOT NULL DEFAULT 'en',
+                        -- Bumped to sign out all sessions (logout, password change).
+                        session_version INT NOT NULL DEFAULT 0,
+                        -- Which version of the Terms / DPA the user accepted, and when.
+                        terms_version TEXT,
+                        terms_accepted_at TIMESTAMPTZ
                     );
+                """)
+
+        # One account per e-mail address (case-insensitive).
+        cursor.execute("""
+                    CREATE UNIQUE INDEX IF NOT EXISTS users_mail_lower
+                    ON users (lower(mail));
                 """)
 
         # Dashboard folders (one level; a contract is in at most one).
@@ -101,12 +122,16 @@ def init_db():
                         llm_signing_prompt text,
                         wait_confirmation boolean default false,
                         language TEXT NOT NULL DEFAULT 'en',
+                        -- Terms / DPA version the sender accepted for this contract.
+                        terms_version TEXT,
                         reminders_enabled BOOLEAN NOT NULL DEFAULT FALSE,
                         reminder_interval_days INT NOT NULL DEFAULT 3,
                         notify_sender BOOLEAN NOT NULL DEFAULT FALSE,
                         app_base_url TEXT,
                         completion_notified_at TIMESTAMPTZ,
                         sanity_check boolean default true,
+                        -- Optional password for the signing page (hashed).
+                        signer_password_hash TEXT,
 
                         folder_id BIGINT
                             REFERENCES contract_folders(folder_id)
@@ -167,11 +192,40 @@ def init_db():
                         reminder_count INT NOT NULL DEFAULT 0,
                         last_reminder_at TIMESTAMPTZ,
 
+                        -- Signing page link (/sign/<token>): only its hash is stored.
+                        -- Role from a template's signing setup (Landlord, Tenant).
+                        signer_role TEXT,
+                        link_token_hash TEXT UNIQUE,
+                        link_version INT NOT NULL DEFAULT 0,
+                        link_expires_at TIMESTAMPTZ,
+                        link_opened_at TIMESTAMPTZ,
+                        link_failed_attempts INT NOT NULL DEFAULT 0,
+                        link_locked_until TIMESTAMPTZ,
+                        eid_sign_url TEXT,
+
                         UNIQUE(contract_id, position)
                     );
                 """)
 
-        cursor.execute("""        
+        # Encrypted temporary PDFs while a contract is being signed
+        # (see document_store.py). Signed contracts are archived by SIGNITS.
+        cursor.execute(DOCUMENTS_TABLE_SQL)
+
+        # Saved templates (template_store.py): a user's own reusable PDFs.
+        from template_store import TEMPLATES_TABLE_SQL
+        cursor.execute(TEMPLATES_TABLE_SQL + ";")
+
+        # "Forgot password": one-time tokens, only their SHA-256 is stored.
+        cursor.execute("""
+                    CREATE TABLE IF NOT EXISTS password_reset_tokens (
+                        token_hash TEXT PRIMARY KEY,
+                        user_id INT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+                        expires_at TIMESTAMPTZ NOT NULL,
+                        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                    );
+                """)
+
+        cursor.execute("""
                     CREATE TABLE IF NOT EXISTS contract_access_tokens (
                         id SERIAL PRIMARY KEY,
                         contract_id INTEGER NOT NULL

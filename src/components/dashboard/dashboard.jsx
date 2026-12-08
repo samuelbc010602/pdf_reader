@@ -186,7 +186,7 @@ const STATUS_LABELS = {
   pending: "Pending",
   in_progress: "In progress",
   sending_mail: "Sending email",
-  awaiting_email: "Awaiting email",
+  awaiting_email: "Awaiting signature",
   awaiting_user_confirmation: "Awaiting confirmation",
   submitting_eid: "Submitting to MitID",
   awaiting_eid_approval: "Awaiting MitID",
@@ -236,13 +236,13 @@ const getSignerSteps = (signer) => {
   const steps = [
     {
       key: "mail",
-      label: translateNow("Email sent"),
+      label: translateNow("Link sent"),
       time: signer.mail_sent_at,
       count: signer.mail_sent_count,
     },
     {
       key: "reply",
-      label: translateNow("Signed by email"),
+      label: translateNow("Document signed"),
       time: signer.email_received_at,
     },
     {
@@ -300,6 +300,10 @@ const signerState = (signer) => {
 
 const isContractOpen = (contract) =>
   !["completed", "failed", "declined", "cancelled"].includes(normalizeStatus(contract.status));
+
+// Dashboard refresh interval while a contract is being signed / otherwise.
+const DASHBOARD_POLL_ACTIVE_MS = 4000;
+const DASHBOARD_POLL_IDLE_MS = 30000;
 
 // Progress bar + one chip per signer, shown on every contract row so the
 // user can see at a glance who has (not) signed without opening it.
@@ -414,7 +418,7 @@ const saveSelectedFolder = (value) => {
 export default function Dashboard({ onCancel, guestToken = null }) {
   const { t, setLanguage } = useI18n();
   const { user } = useContext(AuthContext) ?? {};
-  const { activePage } = useContext(NavigationContext) ?? {};
+  const { activePage, navigateTo } = useContext(NavigationContext) ?? {};
 
   const isGuest = Boolean(guestToken);
   const apiBase = isGuest
@@ -549,8 +553,11 @@ export default function Dashboard({ onCancel, guestToken = null }) {
 
     async function fetchDashboard({ background = false } = {}) {
       try {
-        if (!background) setLoading(true);
-        setError("");
+        // Background refreshes keep any message the user is reading.
+        if (!background) {
+          setLoading(true);
+          setError("");
+        }
 
         const [data, folderData] = await Promise.all([
           apiFetch(`${apiBase}/contracts`),
@@ -585,7 +592,8 @@ export default function Dashboard({ onCancel, guestToken = null }) {
       } catch (err) {
         console.error("Could not load dashboard:", err);
 
-        if (!cancelled) {
+        // A failed background refresh is retried by the next poll.
+        if (!cancelled && !background) {
           setError(
             isGuest
               ? t(err.message || "This contract link is invalid or has expired.")
@@ -601,16 +609,35 @@ export default function Dashboard({ onCancel, guestToken = null }) {
 
     fetchDashboard({ background: reloadTick > 0 });
 
-    // Guests have no other way to refresh: poll for status updates.
-    const interval = isGuest
-      ? setInterval(() => fetchDashboard({ background: true }), 30000)
-      : null;
-
     return () => {
       cancelled = true;
-      if (interval) clearInterval(interval);
     };
   }, [user, activePage, isGuest, apiBase, reloadTick, setLanguage]);
+
+  // Live updates: poll often while a contract is still being signed, slowly
+  // otherwise. Paused while the tab is hidden; refreshes right away when the
+  // user comes back to the tab.
+  const hasOpenContracts = contracts.some(isContractOpen);
+  const dashboardVisible = isGuest || (activePage === "dashboard" && !!user);
+
+  useEffect(() => {
+    if (!dashboardVisible) return;
+
+    const delay = hasOpenContracts ? DASHBOARD_POLL_ACTIVE_MS : DASHBOARD_POLL_IDLE_MS;
+    const reload = () => {
+      if (document.visibilityState === "visible") setReloadTick((tick) => tick + 1);
+    };
+
+    const interval = setInterval(reload, delay);
+    document.addEventListener("visibilitychange", reload);
+    window.addEventListener("focus", reload);
+
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener("visibilitychange", reload);
+      window.removeEventListener("focus", reload);
+    };
+  }, [dashboardVisible, hasOpenContracts]);
 
   // --------------------------------------------------
   // Folders
@@ -1227,53 +1254,21 @@ const handleConfirmContract = async (contract) => {
           <h1>{t("Dashboard")}</h1>
         </div>
 
-        <div className="dashboard-user">
+        <button
+          type="button"
+          className="dashboard-user"
+          onClick={() => navigateTo?.("profile", { requiresAuth: true })}
+          title={t("Profile and settings")}
+        >
           <div className="dashboard-avatar">{initials}</div>
 
           <div className="dashboard-user-details">
             <span className="dashboard-user-name">{name}</span>
             <span className="dashboard-user-email">{email}</span>
           </div>
-        </div>
+        </button>
       </header>
 
-      {/* Statistics */}
-      <section className="dashboard-stats">
-
-        <div className="stat-card">
-          <div className="stat-icon stat-icon-blue">
-            <FaFileAlt />
-          </div>
-
-          <div>
-            <p>{t("Total contracts")}</p>
-            <h3>{loading ? "—" : stats.total}</h3>
-          </div>
-        </div>
-
-        <div className="stat-card">
-          <div className="stat-icon stat-icon-orange">
-            <FaClock />
-          </div>
-
-          <div>
-            <p>{t("Awaiting signatures")}</p>
-            <h3>{loading ? "—" : stats.pending}</h3>
-          </div>
-        </div>
-
-        <div className="stat-card">
-          <div className="stat-icon stat-icon-blue">
-            <FaCheckCircle />
-          </div>
-
-          <div>
-            <p>{t("Completed contracts")}</p>
-            <h3>{loading ? "—" : stats.completed}</h3>
-          </div>
-        </div>
-
-      </section>
       </>
       )}
 
@@ -1302,7 +1297,10 @@ const handleConfirmContract = async (contract) => {
                   <li key={signer.signer_id} className={done ? "done" : ""}>
                     <span className="guest-progress__dot">{done ? "✓" : signer.position}</span>
                     <span>
-                      <strong>{signer.name}</strong>
+                      <strong>
+                        {signer.name}
+                        {signer.role && <span className="signer-role-tag">{signer.role}</span>}
+                      </strong>
                       <small>{formatStatus(signer.status)}</small>
                     </span>
                   </li>
@@ -1317,17 +1315,41 @@ const handleConfirmContract = async (contract) => {
       {/* Main Content */}
       <div className={`dashboard-content ${isGuest ? "" : "dashboard-content--with-folders"}`}>
         {!isGuest && (
-          <FolderSidebar
-            folders={folders}
-            counts={folderCounts}
-            waitingCounts={waitingCounts}
-            selected={activeFolder}
-            onSelect={setSelectedFolder}
-            onCreate={createFolder}
-            onRename={renameFolder}
-            onDelete={deleteFolder}
-            onDropContract={moveContract}
-          />
+          <div className="dashboard-sidebar">
+            {/* Quick overview */}
+            <section className="dashboard-overview" aria-label={t("Overview")}>
+              <div className="folder-sidebar__heading">{t("Overview")}</div>
+              <ul>
+                <li>
+                  <span className="overview-icon overview-icon--total"><FaFileAlt /></span>
+                  <span className="overview-label">{t("Total contracts")}</span>
+                  <strong>{loading ? "—" : stats.total}</strong>
+                </li>
+                <li>
+                  <span className="overview-icon overview-icon--pending"><FaClock /></span>
+                  <span className="overview-label">{t("Awaiting signatures")}</span>
+                  <strong>{loading ? "—" : stats.pending}</strong>
+                </li>
+                <li>
+                  <span className="overview-icon overview-icon--done"><FaCheckCircle /></span>
+                  <span className="overview-label">{t("Completed contracts")}</span>
+                  <strong>{loading ? "—" : stats.completed}</strong>
+                </li>
+              </ul>
+            </section>
+
+            <FolderSidebar
+              folders={folders}
+              counts={folderCounts}
+              waitingCounts={waitingCounts}
+              selected={activeFolder}
+              onSelect={setSelectedFolder}
+              onCreate={createFolder}
+              onRename={renameFolder}
+              onDelete={deleteFolder}
+              onDropContract={moveContract}
+            />
+          </div>
         )}
 
         <section className="dashboard-panel contracts-panel">
@@ -1535,10 +1557,6 @@ const handleConfirmContract = async (contract) => {
                     >
 
                       <div className="contract-main-info">
-                        <div className="contract-file-icon">
-                          <FaFileAlt />
-                        </div>
-
                         <div>
                           <strong>
                             {contract.title || t("Untitled contract")}
@@ -1547,7 +1565,7 @@ const handleConfirmContract = async (contract) => {
                           <span className="contract-meta">
                             {t("Contract #{id}", { id: contract.contract_id })}
                             {" · "}
-                            {formatDate(contract.created_at)}
+                            {formatDateTime(contract.created_at) || formatDate(contract.created_at)}
                             {" · "}
                             {t("Signing method")}:{" "}
                             {formatStatus(contract.sign_method)}
@@ -1573,7 +1591,7 @@ const handleConfirmContract = async (contract) => {
 
                         {contract.waitForConfirmation === true && (
                           <button
-                            className="btn-icon-text"
+                            className="btn-icon-text btn-confirm-proceed"
                             type="button"
                             disabled={
                               confirmationLoading === contract.contract_id
@@ -1656,35 +1674,34 @@ const handleConfirmContract = async (contract) => {
                             <h3>{t("Signing history")}</h3>
 
                             <p>
-                              {t("Every signer first signs the PDF by email, then confirms with MitID. Times are shown in your local time zone.")}
+                              {t("Every signer first signs the PDF on their signing page, then confirms with MitID. Times are shown in your local time zone.")}
                             </p>
 
-                            <div className="signing-history-facts">
-                              <span>
-                                {t("{signed} of {total} signed", {
-                                  signed: orderedSigners.filter((signer) => normalizeStatus(signer.status) === "completed").length,
-                                  total: orderedSigners.length,
-                                })}
-                              </span>
-                              <span>{t("Sent {date}", { date: formatDateTime(contract.created_at) || "—" })}</span>
-                              <span>
-                                {contract.orderingMatters
-                                  ? t("Signers sign in order")
-                                  : t("Signers sign in parallel")}
-                              </span>
-                              {contract.signSamePdf === true && (
-                                <span>{t("Same PDF passed between signers")}</span>
-                              )}
-                              {contract.sanityCheck === true && <span>{t("Sanity check on")}</span>}
-                              {contract.llmCheck === true && <span>{t("LLM check on")}</span>}
-                              {contract.remindersEnabled === true && (
-                                <span>
-                                  {contract.reminderIntervalDays === 1
-                                    ? t("Reminders every day")
-                                    : t("Reminders every {n} days", { n: contract.reminderIntervalDays })}
-                                </span>
-                              )}
-                            </div>
+                            {/* Every setting of the contract, on or off. Progress,
+                                date and signing method are shown on the card above. */}
+                            <dl className="signing-history-settings">
+                              {[
+                                [t("Signing order"), contract.orderingMatters ? t("In order") : t("In parallel")],
+                                [t("Same PDF for all signers"), contract.signSamePdf ? t("On") : t("Off")],
+                                [t("Sanity check"), contract.sanityCheck ? t("On") : t("Off")],
+                                [t("LLM check"), contract.llmCheck ? t("On") : t("Off")],
+                                [t("Password protected"), contract.passwordProtected ? t("Yes") : t("No")],
+                                [
+                                  t("Automatic reminders"),
+                                  !contract.remindersEnabled
+                                    ? t("Off")
+                                    : contract.reminderIntervalDays === 1
+                                      ? t("Every day")
+                                      : t("Every {n} days", { n: contract.reminderIntervalDays }),
+                                ],
+                                [t("Email me about the outcome"), contract.notifySender ? t("On") : t("Off")],
+                              ].map(([label, value]) => (
+                                <div key={label}>
+                                  <dt>{label}</dt>
+                                  <dd>{value}</dd>
+                                </div>
+                              ))}
+                            </dl>
                           </div>
 
                           {orderedSigners.length > 0 ? (
@@ -1710,6 +1727,7 @@ const handleConfirmContract = async (contract) => {
                                       <div className="history-card__who">
                                         <strong className="history-card__name">
                                           {signer.name || t("Unknown signer")}
+                                          {signer.role && <span className="signer-role-tag">{signer.role}</span>}
                                         </strong>
                                         <span className="history-card__mail">
                                           {signer.mail || signer.email || t("No email")}
@@ -1767,8 +1785,8 @@ const handleConfirmContract = async (contract) => {
                                     {signer.rejected_replies > 0 && (
                                       <p className="history-card__note">
                                         {signer.rejected_replies === 1
-                                          ? t("1 earlier email reply was not used (failed sanity check or replaced after a resend).")
-                                          : t("{n} earlier email replies were not used (failed sanity check or replaced after a resend).", { n: signer.rejected_replies })}
+                                          ? t("1 earlier submission was not used (replaced after a resend).")
+                                          : t("{n} earlier submissions were not used (replaced after a resend).", { n: signer.rejected_replies })}
                                       </p>
                                     )}
 
@@ -1781,6 +1799,9 @@ const handleConfirmContract = async (contract) => {
                                         </p>
                                         <small>
                                           {t("Signing is paused. Use “Confirm & proceed” to continue anyway.")}
+                                        </small>
+                                        <small>
+                                          {t("This result was generated by AI and can be wrong. It is not legal advice.")}
                                         </small>
                                       </div>
                                     )}
@@ -1857,7 +1878,9 @@ const handleConfirmContract = async (contract) => {
                                           <span className="history-card__hint">
                                             {status === "queued"
                                               ? t("Waiting for the previous signer")
-                                              : t("No action needed right now")}
+                                              : status === "awaiting_user_confirmation"
+                                                ? t("Waiting for you: review the LLM check above, then confirm to continue.")
+                                                : t("No action needed right now")}
                                           </span>
                                         )}
                                     </div>

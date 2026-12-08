@@ -2,7 +2,12 @@
 import { PDFViewer } from "@embedpdf/react-pdf-viewer";
 import { DocCommandsContext, DocActionsContext } from "@/contexts";
 import { pdfiumWasmUrl } from "./loaders";
-import { useRef, useEffect, useEffectEvent, useState, useContext, useCallback } from "react";
+import { PDF_VIEWER_THEME } from "@/config/theme";
+import { useRef, useEffect, useState, useContext, useCallback } from "react";
+import { Minus, Plus, MoveHorizontal, MoveVertical } from "lucide-react";
+import { useI18n } from "@/i18n";
+import "./pdfViewer.css";
+import { downloadFile } from "@/components/toolbar/tools/fileHelpers";
 
 // Commands Toolbar.jsx can trigger; their "active" state is reported back.
 const VIEWER_COMMAND_IDS = [
@@ -26,7 +31,14 @@ export default function PdfViewer({
   style,
   registerDirtyCheck
 }) {
+  const { t } = useI18n();
   const viewerRef = useRef(null);
+
+  // Floating zoom bar (like the editor's): current zoom in percent, and a
+  // way to run zoom commands once the viewer is ready.
+  const [zoomPercent, setZoomPercent] = useState(null);
+  const runCommandRef = useRef(null);
+  const runCommand = (id) => runCommandRef.current?.(id);
   const { toClose,
           toPrint,
           toExport,
@@ -157,6 +169,39 @@ export default function PdfViewer({
         cleanups.push(commands.onCommandStateChanged(publishState));
       }
 
+      // Keep the zoom bar's percentage in sync.
+      const zoom = registry.getPlugin("zoom")?.provides();
+      const showZoom = (level) => {
+        if (typeof level === "number") setZoomPercent(Math.round(level * 100));
+      };
+      try {
+        const documentId = activeDoc();
+        if (documentId) showZoom(zoom?.forDocument(documentId).getState().currentZoomLevel);
+      } catch {
+        // No document yet; onStateChange reports it once one is open.
+      }
+      if (zoom?.onStateChange) {
+        cleanups.push(
+          zoom.onStateChange((event) => {
+            if (!event?.documentId || event.documentId === activeDoc()) {
+              showZoom(event?.state?.currentZoomLevel);
+            }
+          })
+        );
+      }
+
+      runCommandRef.current = (id) => {
+        try {
+          commands?.execute(id, activeDoc(), "ui");
+        } catch (error) {
+          console.error("PDF viewer command failed:", id, error);
+        }
+        publishState();
+      };
+      cleanups.push(() => {
+        runCommandRef.current = null;
+      });
+
       const onCommand = (event) => {
         try {
           commands?.execute(event.detail, activeDoc(), "ui");
@@ -209,6 +254,12 @@ export default function PdfViewer({
       const allCommands = commands.getAllCommands();
   
       changedCommands.forEach((key) => {
+        if (key === "toExport") {
+          getModifiedPDF()
+            .then(downloadFile)
+            .catch((error) => console.error("PDF download failed:", error));
+          return;
+        }
         const command = allCommands.find(
           (item) => item.id === commandsMap[key]
         );
@@ -225,18 +276,20 @@ export default function PdfViewer({
     toFullscreen,
     toProtect,
     toCapture,
+    getModifiedPDF,
   ]);
 
   return (
     // textAlign: "left" stops the inherited `text-align: center` on #root
     // (index.css) from leaking into EmbedPDF's shadow DOM, which pushed the
     // page off-centre to the right.
-    <div style={{ width: "100%", height: "100%", textAlign: "left" }}>
+    <div style={{ position: "relative", width: "100%", height: "100%", textAlign: "left" }}>
       <PDFViewer
         ref={viewerRef}
         config={{
           src: config.src,
           wasmUrl: pdfiumWasmUrl,
+          theme: PDF_VIEWER_THEME,
           disabledCategories: [
             "document-open",
             "document-export",
@@ -248,6 +301,25 @@ export default function PdfViewer({
         }}
         style={style}
       />
+
+      {zoomPercent !== null && (
+        <div className="pdf-viewer-zoombar" role="toolbar" aria-label={t("Zoom")}>
+          <button type="button" onClick={() => runCommand("zoom:out")} title={t("Zoom out")} aria-label={t("Zoom out")}>
+            <Minus size={16} />
+          </button>
+          <span className="pdf-viewer-zoombar__level" aria-live="polite">{zoomPercent}%</span>
+          <button type="button" onClick={() => runCommand("zoom:in")} title={t("Zoom in")} aria-label={t("Zoom in")}>
+            <Plus size={16} />
+          </button>
+          <span className="pdf-viewer-zoombar__divider" aria-hidden="true" />
+          <button type="button" onClick={() => runCommand("zoom:fit-width")} title={t("Fit width")} aria-label={t("Fit width")}>
+            <MoveHorizontal size={16} />
+          </button>
+          <button type="button" onClick={() => runCommand("zoom:fit-page")} title={t("Fit page")} aria-label={t("Fit page")}>
+            <MoveVertical size={16} />
+          </button>
+        </div>
+      )}
     </div>
   );
 }

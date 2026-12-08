@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from "react";
-import pdfLogo from "@/assets/pdf_logo.png";
+import Wordmark from "@/components/Wordmark";
+import EidTypewriter from "@/components/EidTypewriter";
 import {
   ShieldCheck,
   BadgeCheck,
@@ -20,6 +21,7 @@ import {
   MonitorSmartphone,
 } from "lucide-react";
 import "./Landing.css";
+import { LegalLinks } from "./legal/LegalLinks";
 import { Profiler } from "react";
 
 function onRender(id, phase, actualDuration, baseDuration, startTime, commitTime) {
@@ -51,7 +53,7 @@ const FEATURES = [
   {
     icon: Wrench,
     color: "green",
-    title: "Powerful PDF tools",
+    title: "PDF tools",
     text: "Merge, extract, delete or rotate pages, add page numbers and watermarks, compress, run OCR and convert Word, HTML, Markdown and images to PDF.",
   },
   {
@@ -71,7 +73,7 @@ const STEPS = [
   {
     icon: Mail,
     title: "Signers review and sign",
-    text: "Each signer receives the PDF by email, signs it and replies. Optional automatic checks catch empty or non-compliant documents before continuing.",
+    text: "Each signer gets a personal, secure link, signs in the browser or uploads a signed PDF. Optional automatic checks catch empty or non-compliant documents before continuing.",
   },
   {
     icon: Fingerprint,
@@ -155,6 +157,17 @@ export default function Landing() {
     return () => cancel(id);
   }, []);
 
+  // The eidasign logo in the editor toolbar leads back here (after the
+  // editor has asked about unsaved changes).
+  useEffect(() => {
+    const showLanding = () => {
+      setEditorStarted(false);
+      window.scrollTo(0, 0);
+    };
+    window.addEventListener("app:show-landing", showLanding);
+    return () => window.removeEventListener("app:show-landing", showLanding);
+  }, []);
+
   if (editorStarted) {
     return (
       <Suspense fallback={<AppLoading />}>
@@ -171,8 +184,7 @@ export default function Landing() {
     <div className="landing-page">
       <header className="landing-navbar">
         <div className="landing-brand">
-          <img src={pdfLogo} alt="PDF Editor logo" />
-          <span>PDF Editor</span>
+          <Wordmark />
         </div>
 
         <nav className="landing-nav-links" aria-label="Sections">
@@ -181,10 +193,6 @@ export default function Landing() {
           <a href="#security">Security</a>
           <a href="#faq">FAQ</a>
         </nav>
-
-        <button className="landing-nav-button" onClick={start} onPointerEnter={preloadApp} onFocus={preloadApp}>
-          Open editor
-        </button>
       </header>
 
       <main>
@@ -195,7 +203,10 @@ export default function Landing() {
               <Gift size={14} /> Free · No account needed
             </span>
 
-            <h1>The free PDF editor with legally binding MitID signatures.</h1>
+            <h1>
+              The free PDF editor with legally binding{" "}
+              <EidTypewriter />
+            </h1>
 
             <p className="landing-subtitle">
               View, annotate and edit PDFs for free in your browser. When it is
@@ -205,7 +216,7 @@ export default function Landing() {
 
             <div className="landing-hero-actions">
               <button className="landing-primary-button" onClick={start} onPointerEnter={preloadApp} onFocus={preloadApp}>
-                Open PDF Editor <span aria-hidden="true">→</span>
+                Open eidasign <span aria-hidden="true">→</span>
               </button>
               <a className="landing-secondary-button" href="#security">
                 <ShieldCheck size={17} /> How we keep it secure
@@ -281,7 +292,7 @@ export default function Landing() {
         <section className="landing-features" id="features">
           <div className="landing-section-heading">
             <span className="landing-eyebrow">FREE PDF VIEWER & EDITOR</span>
-            <h2>Everything you need to work with PDFs — free.</h2>
+            <h2>View, edit and convert PDFs for free.</h2>
           </div>
 
           <div className="feature-grid feature-grid--4">
@@ -330,10 +341,10 @@ export default function Landing() {
         <section className="landing-security" id="security">
           <div className="landing-section-heading">
             <span className="landing-eyebrow">SECURITY & COMPLIANCE</span>
-            <h2>Built for documents that matter.</h2>
+            <h2>Legal validity and data protection.</h2>
             <p className="landing-section-text">
-              Signatures that hold up legally, data that stays in Europe and a
-              complete record of who signed what, and when.
+              MitID signatures are legally binding, data is stored in the EU and
+              every signature is logged with name, time and document fingerprint.
             </p>
           </div>
 
@@ -370,8 +381,8 @@ export default function Landing() {
         </section>
 
         <section className="landing-bottom-cta">
-          <h2>Ready to open your next document?</h2>
-          <p>Free to use. Secure when you need to sign.</p>
+          <h2>Open eidasign</h2>
+          <p>Free to use, no account needed.</p>
           <button className="landing-primary-button" onClick={start} onPointerEnter={preloadApp} onFocus={preloadApp}>
             Get started <span aria-hidden="true">→</span>
           </button>
@@ -380,10 +391,10 @@ export default function Landing() {
 
       <footer className="landing-footer">
         <div className="landing-brand">
-          <img src={pdfLogo} alt="" />
-          <span>PDF Editor</span>
+          <Wordmark className="wordmark--small" />
         </div>
         <span>Free PDF tools · MitID signatures · eIDAS · GDPR · Hosted in the EU</span>
+        <LegalLinks />
       </footer>
     </div>
   );

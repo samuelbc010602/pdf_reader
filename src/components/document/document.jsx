@@ -23,6 +23,7 @@ import OpenFile from "../toolbar/fileDropDown/openFile";
 import "./document.css";
 import { DEV_MODE } from "@/config/devConfig";
 import { useI18n } from "@/i18n";
+import { setDirtyCheck } from "./dirtyCheck";
 import { AlertTriangle } from "lucide-react";
 
 export default function CustomDocument() {
@@ -48,6 +49,7 @@ export default function CustomDocument() {
   //   { type: "new" } | { type: "open", file, fileType, fileName }
   //   | { type: "edit", file }   (open a PDF in the pdfme editor)
   //   | { type: "template", template, name }   (Templates gallery)
+  //   | { type: "landing" }   (eidasign logo: back to the landing page)
   const [pendingAction, setPendingAction] = useState(null);
 
   // The active viewer/editor registers a function reporting unsaved changes.
@@ -59,6 +61,11 @@ export default function CustomDocument() {
     };
   }, []);
 
+  useEffect(() => {
+    setDirtyCheck(() => dirtyCheckRef.current());
+    return () => setDirtyCheck(() => false);
+  }, []);
+
   const hasActiveDocument = Boolean(currentFile) || newPdf;
 
   // ------------------------------------------------------------------
@@ -66,6 +73,12 @@ export default function CustomDocument() {
   // ------------------------------------------------------------------
 
   const applyAction = useCallback((action) => {
+    // Back to the landing page (eidasign logo in the toolbar).
+    if (action.type === "landing") {
+      window.dispatchEvent(new Event("app:show-landing"));
+      return;
+    }
+
     if (action.type === "new" || action.type === "edit" || action.type === "template") {
       setCurrentFile(null);
       setUploadedFile(null);
@@ -122,6 +135,13 @@ export default function CustomDocument() {
     const onRequestNew = () => requestAction({ type: "new" });
     window.addEventListener("document:request-new", onRequestNew);
     return () => window.removeEventListener("document:request-new", onRequestNew);
+  }, [requestAction]);
+
+  // eidasign logo in the toolbar: leave the editor for the landing page.
+  useEffect(() => {
+    const onRequestLanding = () => requestAction({ type: "landing" });
+    window.addEventListener("document:request-landing", onRequestLanding);
+    return () => window.removeEventListener("document:request-landing", onRequestLanding);
   }, [requestAction]);
 
   // Open a file produced by a tool: detail = { file, target: "viewer" | "editor" }.
@@ -230,7 +250,9 @@ export default function CustomDocument() {
   const showStartscreen = !pdfUrl && !newPdf && !currentFile;
 
   const confirmationMessage =
-    pendingAction?.type === "new"
+    pendingAction?.type === "landing"
+      ? t("You have unsaved changes. Leave the editor anyway? Your current changes will be lost.")
+      : pendingAction?.type === "new"
       ? t("You have unsaved changes. Create a new PDF anyway? Your current changes will be lost.")
       : t("You have unsaved changes. Open {name} anyway? Your current changes will be lost.", {
           name: pendingAction?.fileName ?? pendingAction?.name ?? t("another document"),

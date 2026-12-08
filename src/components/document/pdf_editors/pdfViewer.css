@@ -1,0 +1,54 @@
+/* Floating zoom bar at the bottom of the PDF viewer; matches the one in
+   the pdfme editor (dark grey pill: − 100% + | fit width, fit page). */
+.pdf-viewer-zoombar {
+  position: absolute;
+  /* Bottom right: the bottom centre is EmbedPDF's page navigation. */
+  right: 24px;
+  bottom: 24px;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  background: rgba(74, 74, 74, 0.9);
+  color: #fff;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
+  user-select: none;
+}
+
+.pdf-viewer-zoombar button {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.pdf-viewer-zoombar button:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.pdf-viewer-zoombar button:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: -2px;
+}
+
+.pdf-viewer-zoombar__level {
+  min-width: 52px;
+  font-size: 14px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.pdf-viewer-zoombar__divider {
+  width: 1px;
+  height: 20px;
+  margin: 0 6px;
+  background: rgba(255, 255, 255, 0.35);
+}
